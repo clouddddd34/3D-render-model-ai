@@ -441,7 +441,7 @@ function App() {
             <summary>Edit reference</summary>
             {editorAvailable ? <>
               <label htmlFor="edit-instruction">Instruction</label>
-              <textarea id="edit-instruction" value={instruction} maxLength={280} rows={2}
+              <textarea id="edit-instruction" value={instruction} maxLength={280} rows={5}
                 placeholder="Make the blue roof red" disabled={inputLocked} onChange={event => setInstruction(event.target.value)}/>
               <button type="button" className="full-width" disabled={inputLocked || !instruction.trim() || exporting}
                 onClick={editReference}>{editing ? 'Editing…' : 'Preview edit'}</button>

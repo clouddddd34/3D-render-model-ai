@@ -121,13 +121,30 @@ strong { font-weight: 600; }
 .reference-versions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .reference-tile { position: relative; min-width: 0; }
 .reference-choice { width: 100%; }
-.reference-dismiss { position: absolute; top: 4px; right: 4px; }
+.icon-button.reference-dismiss {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  opacity: 0;
+  pointer-events: none;
+}
+.reference-tile:hover .reference-dismiss, .reference-dismiss:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+@media (hover: none) {
+  .icon-button.reference-dismiss { opacity: 1; pointer-events: auto; }
+}
 .reference-versions img { display: block; width: 100%; height: clamp(60px, 16vh, 136px); object-fit: contain; }
 .edit-reference { border-top: 1px solid var(--divider); margin-top: 12px; padding-top: 8px; }
 .edit-reference label { display: block; margin-top: 8px; }
 .edit-reference textarea {
   display: block;
   width: 100%;
+  min-height: 112px;
   margin: 4px 0 8px;
   padding: 4px 8px;
   resize: vertical;
