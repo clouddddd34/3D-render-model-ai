@@ -21,7 +21,9 @@ Longevity is the priority. Keep the generation pipeline behind a small Rust inte
 
 From the repository root on Windows, install Node.js, run `npm ci` once, and complete the generator setup below. Launch with `.\studio.ps1`. Use `.\studio.ps1 -Build` to produce the Windows x64 installer under `src-tauri/target/release/bundle/nsis`. The installer bundles the generator executable. The studio reads the model weights and LibTorch from the same setup directory as the CLI.
 
-Import a PNG, JPEG, or WebP using the file picker or drag and drop. Click **Generate 3D model** to run the CUDA worker. The viewport supports orbit, zoom, reset, and material, clay, and wireframe views. Select a saved model from the library and click **Export GLB** to copy it to another folder.
+Import a PNG, JPEG, or WebP using the file picker or drag and drop. Click **Generate** to run the CUDA worker and see the active stage and elapsed time. Inspect the result in material, clay, or wireframe mode. The model panel shows mesh counts and size, and the bottom library shows previews rendered from the saved GLBs. Use **Export GLB** to copy a model to another folder.
+
+Keyboard shortcuts are **Ctrl+O** to open an image, **Ctrl+Enter** to generate, **Ctrl+E** to export, and **F** to frame the model.
 
 The studio runs the existing Rust generator as a child process, with one GPU job at a time. The app stores each finished GLB and its metadata under `%LOCALAPPDATA%\com.creator3d.studio\models`. Windows WebView2 renders the embedded React and Three.js interface in the installed app.
 
@@ -76,3 +78,4 @@ Both GLBs passed the Khronos glTF Validator with zero errors and warnings. Three
 | 2026-12-21 | Verified GPU, connected REA to Codex, reviewed Tripo's public workflow, and documented the Rust-first architecture. | Run the Rust and CUDA smoke test on Windows. |
 | 2026-12-21 | Phase 1 reached the offline image-to-GLB milestone on two inputs. Fixed CUDA linking and GLB bounds. | Connect the Rust generator to a Tauri viewport and surface its progress during generation. |
 | 2026-12-21 | Verified native image selection, CUDA generation and progress, GLB display, viewport modes, library persistence after restart, and byte-identical GLB export. Built the Windows installer and launched the release executable with Vite stopped. | Improve texture projection, detached geometry cleanup, and background isolation. |
+| 2026-12-21 | Redesigned the studio with docked panels, an indeterminate stage display, real mesh statistics and library thumbnails. Added the supplied logo to the left of the toolbar and to the Windows app and installer icons. | Continue mesh and texture improvements. |

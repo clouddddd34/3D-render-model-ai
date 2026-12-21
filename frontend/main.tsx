@@ -1,57 +1,154 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { open, save } from '@tauri-apps/plugin-dialog';
-import { Aperture, ArrowDownToLine, Box, Check, ChevronDown, CircleAlert, Crosshair, Cpu, ImagePlus, Layers3, LoaderCircle, Mouse, Sparkles, X } from 'lucide-react';
-import { Viewport, type ViewMode } from './Viewport';
+import { ArrowDownToLine, ChevronDown, Frame, Grid3X3, ImagePlus, X } from 'lucide-react';
+import { Viewport, type MeshStats, type Shading } from './Viewport';
+import { useThumbnail } from './thumbnails';
+import toolbarLogo from '../src-tauri/icons/toolbar.png';
 import './style.css';
 
 interface Asset { id: string; name: string; createdAt: number; bytes: number }
-interface Progress { label: string; percent: number }
 interface Reference { path: string; name: string; url: string }
+interface MenuAction {
+  label: string;
+  run: () => void;
+  disabled?: boolean;
+  shortcut?: string;
+  checked?: boolean;
+  radio?: boolean;
+}
+interface Issue { title: string; help: string; detail?: string }
 
 const extensions = ['png', 'jpg', 'jpeg', 'webp'];
-const modes: ViewMode[] = ['Material', 'Clay', 'Wireframe'];
-const detail = (error: unknown) => String(error instanceof Error ? error.message : error);
-const size = (bytes: number) => (bytes / 1048576).toFixed(1) + ' MB';
+const number = new Intl.NumberFormat();
+const filesize = (bytes: number) => bytes < 1048576
+  ? (bytes / 1024).toFixed(1) + ' KiB' : (bytes / 1048576).toFixed(2) + ' MiB';
+const duration = (seconds: number) => Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+
+function generationIssue(error: unknown): Issue {
+  const detail = String(error);
+  if (/out of (?:gpu )?memory|CUBLAS_STATUS_ALLOC_FAILED|CUDA_ERROR_OUT_OF_MEMORY/i.test(detail)) {
+    return { title: 'GPU memory ran out', help: 'Close other apps using the GPU, then try Generate again.', detail };
+  }
+  if (/No foreground found|Model returned an empty surface|Degenerate mesh/i.test(detail)) {
+    return { title: 'Could not reconstruct the subject', help: 'Try a PNG with one clear object on a transparent background.', detail };
+  }
+  if (/model files are missing|weights|CUDA is unavailable|could not start the generator/i.test(detail)) {
+    return { title: 'The local generator could not start', help: 'Check the NVIDIA driver and run setup.ps1 from the project folder.', detail };
+  }
+  return { title: 'Generation failed', help: 'Check that the source image is still available, then try again.', detail };
+}
+
+function Menu({ name, actions }: { name: string; actions: MenuAction[] }) {
+  const [expanded, setExpanded] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const choices = useCallback(() => Array.from(
+    root.current?.querySelectorAll<HTMLButtonElement>('.menu-item:not(:disabled)') ?? []
+  ), []);
+
+  useEffect(() => {
+    if (!expanded) return;
+    choices()[0]?.focus();
+    function closeOutside(event: PointerEvent) {
+      if (event.target instanceof Node && !root.current?.contains(event.target)) setExpanded(false);
+    }
+    document.addEventListener('pointerdown', closeOutside);
+    return () => document.removeEventListener('pointerdown', closeOutside);
+  }, [expanded, choices]);
+
+  function handleKey(event: ReactKeyEvent) {
+    if (event.key === 'Escape' && expanded) {
+      event.preventDefault();
+      setExpanded(false);
+      trigger.current?.focus();
+      return;
+    }
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    if (!expanded) { setExpanded(true); return; }
+    const items = choices();
+    if (!items.length) return;
+    const index = items.findIndex(item => item === document.activeElement);
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
+      : (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+    items[next]?.focus();
+  }
+
+  return <div className="menu" ref={root} onKeyDown={handleKey}
+    onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setExpanded(false); }}>
+    <button ref={trigger} type="button" className="menu-trigger" aria-haspopup="menu"
+      disabled={actions.every(action => action.disabled)}
+      aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>{name}</button>
+    {expanded && <div className="menu-popup" role="menu" aria-label={name}>
+      {actions.map(action => <button key={action.label} type="button" className="menu-item"
+        role={action.radio ? 'menuitemradio' : action.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
+        aria-checked={action.checked} disabled={action.disabled} onClick={() => {
+          setExpanded(false);
+          trigger.current?.focus();
+          action.run();
+        }}>
+        <span>{action.label}</span>{action.shortcut && <kbd>{action.shortcut}</kbd>}
+      </button>)}
+    </div>}
+  </div>;
+}
+
+function LibraryItem({ asset, selected, onSelect }: { asset: Asset; selected: boolean; onSelect: () => void }) {
+  const { ref, thumbnail } = useThumbnail(asset.id);
+  return <button className="library-item" type="button" aria-pressed={selected} onClick={onSelect} title={asset.name}>
+    <span className="library-thumbnail" ref={ref}>
+      {thumbnail ? <img src={thumbnail} alt=""/> : thumbnail === null ? <span>Preview unavailable</span> : <span>Loading preview…</span>}
+    </span>
+    <span className="library-name">{asset.name}</span>
+  </button>;
+}
 
 function App() {
   const [history, setHistory] = useState<Asset[]>([]);
+  const [historyLoaded, setHistoryLoaded] = useState(false);
   const [selected, setSelected] = useState<Asset | null>(null);
-  const [model, setModel] = useState<ArrayBuffer | null>(null);
-  const [viewPending, setViewPending] = useState(false);
+  const [loaded, setLoaded] = useState<{ id: string; bytes: ArrayBuffer } | null>(null);
+  const [viewError, setViewError] = useState('');
+  const [stats, setStats] = useState<MeshStats | null>(null);
   const [reference, setReference] = useState<Reference | null>(null);
-  const [progress, setProgress] = useState<Progress | null>(null);
-  const [mode, setMode] = useState<ViewMode>('Material');
+  const [stage, setStage] = useState('');
+  const [elapsed, setElapsed] = useState(0);
+  const [shading, setShading] = useState<Shading>('Material');
+  const [wireframe, setWireframe] = useState(false);
   const [dragging, setDragging] = useState(false);
-  const [reset, setReset] = useState(0);
-  const [error, setError] = useState('');
+  const [frameRequest, setFrameRequest] = useState(0);
+  const [issue, setIssue] = useState<Issue | null>(null);
   const [importing, setImporting] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [notice, setNotice] = useState('');
+  const [preferExport, setPreferExport] = useState(true);
   const locked = useRef(false);
   const loadingInput = useRef(false);
+  const dialogOpen = useRef(false);
 
   useEffect(() => {
     let active = true;
     invoke<Asset[]>('list_assets').then(list => {
       if (!active) return;
-      setHistory(list);
+      setHistory(current => [...current, ...list.filter(asset => !current.some(item => item.id === asset.id))]);
+      setHistoryLoaded(true);
       if (list.length) setSelected(current => current ?? list[0]);
-    }).catch(e => { if (active) setError(detail(e)); });
+    }).catch(error => {
+      if (active) setIssue({ title: 'Could not read the model library', help: 'Check that the app can access its local data folder.', detail: String(error) });
+    });
     return () => { active = false; };
   }, []);
 
   useEffect(() => {
     let active = true;
-    setModel(null);
-    setViewPending(Boolean(selected));
+    setLoaded(null);
     if (selected) {
-      invoke<ArrayBuffer>('read_model', { id: selected.id }).then(bytes => {
-        if (active) setModel(bytes);
-      }).catch(e => { if (active) setError(detail(e)); })
-        .finally(() => { if (active) setViewPending(false); });
+      invoke<ArrayBuffer>('read_model', { id: selected.id })
+        .then(bytes => { if (active) setLoaded({ id: selected.id, bytes }); })
+        .catch(() => { if (active) setViewError('The saved GLB could not be read. Try generating this model again.'); });
     }
     return () => { active = false; };
   }, [selected]);
@@ -62,60 +159,91 @@ function App() {
     if (locked.current || loadingInput.current) return;
     loadingInput.current = true;
     setImporting(true);
-    setError('');
+    setIssue(null);
     setNotice('');
     try {
       const bytes = await invoke<ArrayBuffer>('read_reference', { path });
       const url = URL.createObjectURL(new Blob([bytes]));
       const image = new Image();
       try { image.src = url; await image.decode(); }
-      catch { URL.revokeObjectURL(url); throw new Error('This image could not be decoded.'); }
+      catch { URL.revokeObjectURL(url); throw new Error('The image could not be decoded.'); }
       setReference({ path, url, name: path.split(/[\\/]/).at(-1) ?? 'Reference image' });
-    } catch (e) { setError(detail(e)); }
-    finally { loadingInput.current = false; setImporting(false); }
+      setPreferExport(false);
+    } catch (error) {
+      setIssue({ title: 'Could not open the image', help: 'Choose a readable PNG, JPEG, or WebP under 32 MB.', detail: String(error) });
+    } finally {
+      loadingInput.current = false;
+      setImporting(false);
+    }
   }, []);
 
   useEffect(() => {
     let disposed = false;
     let unsubscribe: (() => void) | undefined;
     getCurrentWebview().onDragDropEvent(({ payload }) => {
-      if (payload.type === 'over' || payload.type === 'enter') setDragging(!locked.current && !loadingInput.current);
+      if (payload.type === 'over' || payload.type === 'enter') setDragging(!locked.current && !loadingInput.current && !dialogOpen.current);
       if (payload.type === 'leave' || payload.type === 'drop') setDragging(false);
-      if (payload.type === 'drop' && payload.paths[0]) void importImage(payload.paths[0]);
+      if (payload.type === 'drop' && payload.paths[0] && !dialogOpen.current) void importImage(payload.paths[0]);
     }).then(unlisten => { if (disposed) unlisten(); else unsubscribe = unlisten; })
-      .catch(e => { if (!disposed) setError(detail(e)); });
+      .catch(error => {
+        if (!disposed) setIssue({ title: 'Drag and drop is unavailable', help: 'Use File → Open image to import a reference.', detail: String(error) });
+      });
     return () => { disposed = true; unsubscribe?.(); };
   }, [importImage]);
 
-  async function choose() {
+  const choose = useCallback(async () => {
+    if (locked.current || loadingInput.current || dialogOpen.current) return;
+    dialogOpen.current = true;
     try {
       const path = await open({ multiple: false, filters: [{ name: 'Reference images', extensions }] });
       if (path) await importImage(path);
-    } catch (e) { setError(detail(e)); }
-  }
+    } catch (error) {
+      setIssue({ title: 'Could not open the file picker', help: 'Try dropping an image into the reference panel.', detail: String(error) });
+    } finally { dialogOpen.current = false; }
+  }, [importImage]);
 
-  async function generate() {
-    if (!reference || locked.current || loadingInput.current) return;
-    locked.current = true;
-    setError('');
+  const select = useCallback((asset: Asset) => {
+    if (asset.id === selected?.id) return;
+    setStats(null);
+    setViewError('');
+    setSelected(asset);
+    setPreferExport(true);
     setNotice('');
-    setProgress({ label: 'Starting generator', percent: 3 });
-    const channel = new Channel<Progress>();
-    channel.onmessage = setProgress;
-    try {
-      const asset = await invoke<Asset>('generate', { source: reference.path, progress: channel });
-      setHistory(list => [asset, ...list.filter(item => item.id !== asset.id)]);
-      setMode('Material');
-      setSelected(asset);
-      setNotice('Model saved to your library');
-    } catch (e) { setError(detail(e)); }
-    finally { locked.current = false; setProgress(null); }
-  }
+  }, [selected]);
 
-  async function exportGlb() {
-    if (!selected || exporting) return;
+  const generate = useCallback(async () => {
+    if (!reference || locked.current || loadingInput.current || dialogOpen.current) return;
+    locked.current = true;
+    setIssue(null);
+    setNotice('');
+    setStage('Starting generator');
+    setElapsed(0);
+    const startedAt = performance.now();
+    const timer = window.setInterval(() => setElapsed(Math.floor((performance.now() - startedAt) / 1000)), 250);
+    const progress = new Channel<{ label: string }>();
+    progress.onmessage = update => { if (locked.current) setStage(update.label); };
+    try {
+      const asset = await invoke<Asset>('generate', { source: reference.path, progress });
+      setHistory(list => [asset, ...list.filter(item => item.id !== asset.id)]);
+      setShading('Material');
+      setWireframe(false);
+      select(asset);
+      setNotice('Model added to library');
+    } catch (error) {
+      setPreferExport(false);
+      setIssue(generationIssue(error));
+    } finally {
+      clearInterval(timer);
+      locked.current = false;
+      setStage('');
+    }
+  }, [reference, select]);
+
+  const exportGlb = useCallback(async () => {
+    if (!selected || dialogOpen.current) return;
+    dialogOpen.current = true;
     setExporting(true);
-    setError('');
+    setIssue(null);
     setNotice('');
     try {
       const destination = await save({ defaultPath: selected.name + '.glb', filters: [{ name: 'GLB model', extensions: ['glb'] }] });
@@ -123,57 +251,143 @@ function App() {
         await invoke('export_model', { id: selected.id, destination });
         setNotice('GLB exported');
       }
-    } catch (e) { setError(detail(e)); }
-    finally { setExporting(false); }
-  }
+    } catch (error) {
+      setIssue({ title: 'Could not export the GLB', help: 'Choose a writable folder and a .glb filename, then try again.', detail: String(error) });
+    } finally {
+      dialogOpen.current = false;
+      setExporting(false);
+    }
+  }, [selected]);
 
-  const busy = Boolean(progress);
+  const frameModel = useCallback(() => {
+    if (stats) setFrameRequest(value => value + 1);
+  }, [stats]);
+
+  useEffect(() => {
+    function shortcuts(event: KeyboardEvent) {
+      if (event.repeat || event.isComposing || event.altKey || event.metaKey) return;
+      if (event.target instanceof HTMLElement && (event.target.isContentEditable ||
+        event.target.closest('input, textarea, select, [role="textbox"]'))) return;
+      const key = event.key.toLowerCase();
+      const action = event.ctrlKey ? ({
+        o: choose, enter: generate, e: exportGlb,
+      } as Record<string, () => void>)[key] : key === 'f' && !event.shiftKey ? frameModel : undefined;
+      if (!action) return;
+      event.preventDefault();
+      void action();
+    }
+    window.addEventListener('keydown', shortcuts);
+    return () => window.removeEventListener('keydown', shortcuts);
+  }, [choose, generate, exportGlb, frameModel]);
+
+  const busy = Boolean(stage);
+  const inputLocked = busy || importing;
+  const canGenerate = Boolean(reference) && !inputLocked;
+  const canExport = Boolean(selected) && !exporting;
+  const model = loaded?.id === selected?.id ? loaded?.bytes ?? null : null;
+  const viewportMessage = viewError || (selected ? (stats ? '' : 'Opening model…') : 'Generate or select a model to inspect it here.');
+  const modelPreferred = Boolean(selected && preferExport && !busy);
+  const status = busy ? stage : issue ? issue.title : viewError ? 'Preview unavailable' : exporting ? 'Exporting GLB' :
+    importing ? 'Reading reference image' : selected && !stats ? 'Opening model' : notice ||
+    (reference ? 'Ready to generate' : selected ? 'Model ready' : 'Add a reference image');
+
   return <div className="shell">
-    <header className="topbar">
-      <div className="brand"><span className="logo"><Box size={19} strokeWidth={2.3}/></span><span>Creator<span className="accent">3D</span></span><span className="brand-divider"/><span className="studio">STUDIO</span></div>
-      <div className="local"><span/> Local workspace</div>
-    </header>
-    <main className="layout">
-      <aside className="panel">
-        <div className="panel-intro"><div className="eyebrow"><Aperture size={15}/> GENERATE</div><h1>Image to 3D</h1><p>Turn a reference image into a textured 3D model on this PC.</p></div>
-        <section className="input-section">
-          <div className="section-title"><h2>Reference image</h2>{reference && <button className="icon-button" type="button" aria-label="Remove reference" title="Remove reference" disabled={busy || importing} onClick={() => setReference(null)}><X size={15}/></button>}</div>
-          <button type="button" className={'dropzone ' + (dragging ? 'dragging' : '')} onClick={choose} disabled={busy || importing}>
-            {reference
-              ? <><img src={reference.url} alt="Selected reference"/><span className="replace"><ImagePlus size={15}/> Replace image</span></>
-              : <><span className="drop-icon"><ImagePlus size={23}/></span><strong>{importing ? 'Reading image…' : 'Drop an image here'}</strong><span>or click to browse</span><small>PNG, JPG, WEBP</small></>}
-          </button>
-          {reference && <p className="filename" title={reference.name}>{reference.name}</p>}
-        </section>
-        <div className="engine"><span className="engine-icon"><Cpu size={18}/></span><div><strong>Hunyuan3D Mini Turbo</strong><span>Local CUDA model</span></div></div>
-        <button className="primary" type="button" disabled={!reference || busy || importing} onClick={generate}>{busy ? <LoaderCircle className="spin" size={18}/> : <Sparkles size={18}/>} {busy ? 'Generating…' : 'Generate 3D model'}</button>
-        {progress && <div className="progress" role="status"><div><span>{progress.label}</span><span>{progress.percent}%</span></div><progress value={progress.percent} max={100}/></div>}
-        {error && <div className="error" role="alert"><CircleAlert size={17}/><span>{error}</span><button className="icon-button" aria-label="Dismiss error" onClick={() => setError('')}><X size={14}/></button></div>}
-        <section className="library">
-          <div className="section-title"><h2><Layers3 size={16}/> Model library</h2><span className="count">{history.length}</span></div>
-          {history.length === 0 && <p>Generated models appear here.</p>}
-          {history.map(asset => <button key={asset.id} type="button" className={'asset ' + (asset.id === selected?.id ? 'active' : '')} aria-pressed={asset.id === selected?.id} onClick={() => { setError(''); setNotice(''); setSelected(asset); }}>
-            <span className="asset-icon"><Box size={17}/></span><span><strong>{asset.name}</strong><small>GLB · {size(asset.bytes)}</small></span>
-          </button>)}
-        </section>
-      </aside>
-      <section className="workbench" aria-label="Model workspace">
-        <div className="workbench-header"><span><Box size={17}/> Viewport</span><div className="view-actions">
-          <div className="view-mode"><select aria-label="Viewport mode" value={mode} onChange={event => setMode(event.target.value as ViewMode)}>{modes.map(value => <option key={value}>{value}</option>)}</select><ChevronDown size={13}/></div>
-          <button className="icon-button" type="button" aria-label="Reset view" title="Reset view" onClick={() => setReset(value => value + 1)}><Crosshair size={17}/></button>
-        </div></div>
-        <div className="stage">
-          <Viewport model={model} mode={mode} reset={reset} onError={setError}/>
-          <div className="stage-label">{viewPending ? 'LOADING MODEL' : selected ? (model ? 'GENERATED MODEL' : 'PREVIEW UNAVAILABLE') : 'VIEWPORT SAMPLE'}</div>
-          {viewPending && <div className="loading"><LoaderCircle className="spin" size={22}/></div>}
-          <div className="stage-hint"><Mouse size={14}/> Drag to orbit <span>·</span> Scroll to zoom</div>
+    <nav className="top-toolbar" aria-label="Studio menus">
+      <img className="toolbar-logo" src={toolbarLogo} alt="Creator3D Studio" width={28} height={28}/>
+      <Menu name="File" actions={[
+        { label: 'Open image…', shortcut: 'Ctrl+O', run: choose, disabled: inputLocked || exporting },
+        { label: 'Generate', shortcut: 'Ctrl+Enter', run: generate, disabled: !canGenerate || exporting },
+        { label: 'Export GLB…', shortcut: 'Ctrl+E', run: exportGlb, disabled: !canExport },
+      ]}/>
+      <Menu name="View" actions={[
+        { label: 'Material', checked: shading === 'Material', radio: true, disabled: !stats, run: () => { setShading('Material'); setWireframe(false); } },
+        { label: 'Clay', checked: shading === 'Clay', radio: true, disabled: !stats, run: () => { setShading('Clay'); setWireframe(false); } },
+        { label: 'Wireframe', checked: wireframe, disabled: !stats, run: () => setWireframe(value => !value) },
+        { label: 'Frame model', shortcut: 'F', run: frameModel, disabled: !stats },
+      ]}/>
+    </nav>
+
+    <main className="workspace">
+      <aside className="dock reference-panel" aria-labelledby="reference-title">
+        <h1 className="panel-heading" id="reference-title">Reference image</h1>
+        <div className="panel-body">
+          {reference ? <>
+            <div className={'reference-preview' + (dragging ? ' dragging' : '')}><img src={reference.url} alt="Selected reference"/></div>
+            <p className="filename" title={reference.name}>{reference.name}</p>
+            <div className="reference-controls">
+              <button type="button" disabled={inputLocked || exporting} onClick={choose}>Replace</button>
+              <button type="button" disabled={inputLocked} onClick={() => { setReference(null); setIssue(null); setNotice(''); }}>Remove</button>
+            </div>
+          </> : <button type="button" className={'dropzone' + (dragging ? ' dragging' : '')} disabled={inputLocked || exporting} onClick={choose}>
+            <ImagePlus size={20} aria-hidden="true"/>
+            <span>{importing ? 'Reading image…' : 'Drop an image or browse'}</span>
+            <small>PNG, JPEG, WebP</small>
+          </button>}
+          <p className="model-engine">Hunyuan3D Mini Turbo, runs on your GPU</p>
+          <button type="button" className={'full-width' + (modelPreferred ? '' : ' primary')}
+            disabled={!canGenerate || exporting} onClick={generate}>{busy ? 'Generating…' : 'Generate'}</button>
+          {!reference && <p className="field-hint">Add an image to generate</p>}
+          {busy && <div className="generation-progress">
+            <div className="generation-stage"><span>{stage}</span><time>{duration(elapsed)}</time></div>
+            <div className="indeterminate" role="progressbar" aria-label="Generation in progress"><span/></div>
+          </div>}
+          {issue && <div className="issue" role="alert">
+            <div className="issue-heading"><strong>{issue.title}</strong><button type="button" className="icon-button"
+              aria-label="Dismiss error" title="Dismiss error" onClick={() => setIssue(null)}><X size={15}/></button></div>
+            <p>{issue.help}</p>
+            {issue.detail && <details><summary>Error details</summary><p>{issue.detail}</p></details>}
+          </div>}
         </div>
-        <footer className="workbench-footer"><div className="model-name"><strong>{selected?.name ?? '3D preview'}</strong><span>{selected ? 'GLB · ' + size(selected.bytes) : 'Generated models open here'}</span></div>
-          {notice && <span className="notice" role="status"><Check size={15}/>{notice}</span>}
-          <button className="secondary" type="button" disabled={!selected || exporting} onClick={exportGlb}><ArrowDownToLine size={17}/> Export GLB</button>
-        </footer>
+      </aside>
+
+      <section className="viewport" aria-label="Model viewport">
+        <div className="viewport-toolbar">
+          <h2>Viewport</h2>
+          <div className="viewport-controls">
+            <label className="shading-control">
+              <select aria-label="Shading mode" value={shading} disabled={!stats} onChange={event => {
+                setShading(event.target.value as Shading); setWireframe(false);
+              }}>
+                <option value="Material">Material</option><option value="Clay">Clay</option>
+              </select><ChevronDown size={14} aria-hidden="true"/>
+            </label>
+            <button type="button" className="icon-button" aria-label="Wireframe" title="Wireframe" aria-pressed={wireframe} disabled={!stats} onClick={() => setWireframe(value => !value)}><Grid3X3 size={16}/></button>
+            <button type="button" className="icon-button" aria-label="Frame model" title="Frame model (F)" disabled={!stats} onClick={frameModel}><Frame size={16}/></button>
+          </div>
+        </div>
+        <div className="viewport-stage">
+          <Viewport model={model} shading={shading} wireframe={wireframe} frameRequest={frameRequest} onStats={setStats} onError={setViewError}/>
+          {viewportMessage && <p className={'viewport-message' + (viewError ? ' viewport-error' : '')}>{viewportMessage}</p>}
+          {stats && <p className="viewport-hint">Drag to orbit · Scroll to zoom</p>}
+        </div>
       </section>
+
+      <aside className="dock model-panel" aria-labelledby="model-title">
+        <h2 className="panel-heading" id="model-title">Model information</h2>
+        <div className="panel-body">
+          {selected ? <dl className="model-info">
+            <div><dt>Name</dt><dd title={selected.name}>{selected.name}</dd></div>
+            <div><dt>File size</dt><dd title={number.format(selected.bytes) + ' bytes'}>{filesize(selected.bytes)}</dd></div>
+            {stats && <>
+              <div><dt>Triangles</dt><dd>{number.format(stats.triangles)}</dd></div>
+              <div><dt>Vertices</dt><dd>{number.format(stats.vertices)}</dd></div>
+            </>}
+          </dl> : <p className="field-hint">No model selected.</p>}
+          <button type="button" className={'full-width export' + (modelPreferred ? ' primary' : '')}
+            disabled={!canExport} onClick={exportGlb}><ArrowDownToLine size={15} aria-hidden="true"/> Export GLB</button>
+        </div>
+      </aside>
     </main>
+
+    <section className="library" aria-labelledby="library-title">
+      <h2 className="library-title" id="library-title">Model library</h2>
+      {history.length ? <div className="library-items">
+        {history.map(asset => <LibraryItem key={asset.id} asset={asset} selected={asset.id === selected?.id} onSelect={() => select(asset)}/>)}
+      </div> : <p className="library-empty">{historyLoaded ? 'Generated models appear here.' : 'Loading models…'}</p>}
+    </section>
+
+    <footer className="status-bar"><span role="status">{status}</span>{busy && <time aria-label="Elapsed time">{duration(elapsed)}</time>}</footer>
   </div>;
 }
+
 createRoot(document.getElementById('root')!).render(<App />);
