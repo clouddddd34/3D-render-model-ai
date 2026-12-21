@@ -26,10 +26,15 @@ pub struct Weights(HashMap<String, Tensor>);
 
 impl Checkpoint {
     pub fn open(path: &Path) -> Result<Self> {
+        Self::open_sized(path, 3822584202)
+    }
+
+    pub fn open_sized(path: &Path, expected_bytes: u64) -> Result<Self> {
         let mut file = File::open(path)?;
         ensure!(
-            file.metadata()?.len() == 3822584202,
-            "Expected Hunyuan3D 2 Mini Turbo FP16 weights"
+            file.metadata()?.len() == expected_bytes,
+            "Unexpected checkpoint size at {}",
+            path.display()
         );
         let mut size = [0; 8];
         file.read_exact(&mut size)?;
@@ -68,6 +73,7 @@ impl Checkpoint {
             let kind = match entry.dtype.as_str() {
                 "F16" => Kind::Half,
                 "F32" => Kind::Float,
+                "I64" => Kind::Int64,
                 dtype => anyhow::bail!("Unsupported {dtype} for {name}"),
             };
             let bytes = entry
@@ -93,6 +99,31 @@ impl Checkpoint {
 }
 
 impl Weights {
+    pub fn contains(&self, key: &str) -> bool {
+        self.0.contains_key(key)
+    }
+
+    pub fn conv(&self, input: &Tensor, key: &str, stride: i64, padding: i64) -> Tensor {
+        input.conv2d(
+            self.get(&format!("{key}.weight")),
+            self.0.get(&format!("{key}.bias")),
+            [stride; 2],
+            [padding; 2],
+            [1; 2],
+            1,
+        )
+    }
+
+    pub fn group_norm(&self, input: &Tensor, key: &str, epsilon: f64) -> Tensor {
+        input.group_norm(
+            32,
+            Some(self.get(&format!("{key}.weight"))),
+            Some(self.get(&format!("{key}.bias"))),
+            epsilon,
+            true,
+        )
+    }
+
     pub fn get(&self, key: &str) -> &Tensor {
         self.0
             .get(key)

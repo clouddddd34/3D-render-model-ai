@@ -25,6 +25,16 @@ Import a PNG, JPEG, or WebP using the file picker or drag and drop. Click **Gene
 
 Keyboard shortcuts are **Ctrl+O** to open an image, **Ctrl+Enter** to generate, **Ctrl+E** to export, and **F** to frame the model.
 
+### Edit a reference with an instruction
+
+Run `.\setup.ps1 -ImageEditor` once and reopen Studio. This fetches about 2.1 GB of additional weights for InstructPix2Pix. Import a reference, expand **Edit reference**, enter an instruction such as “Turn it into a bronze statue,” and click **Preview edit**. Select **Original** or **Edited** to choose which image feeds **Generate**. The image editor runs locally in Rust and CUDA using the same LibTorch installation as mesh generation.
+
+On the RTX 4050, the bronze example took about 20 seconds including CLI startup, with a 2,237 MiB peak sampled by `nvidia-smi`. The model can change unintended features. For example, the request “Make the blue roof red” recolored the walls of the sample cottage. Review the preview before generating. [InstructPix2Pix checkpoint](https://huggingface.co/timbrooks/instruct-pix2pix/tree/31519b5cb02a7fd89b906d88731cd4d6a7bbf88d)
+
+### Clean up detached geometry
+
+Select a generated model and click **Keep largest component** in the model panel. Studio saves and selects a new library asset containing the component with the most triangles. The operation keeps the original model and the embedded texture. Use it on models where detached parts are unwanted.
+
 The studio runs the existing Rust generator as a child process, with one GPU job at a time. The app stores each finished GLB and its metadata under `%LOCALAPPDATA%\com.creator3d.studio\models`. Windows WebView2 renders the embedded React and Three.js interface in the installed app.
 
 ## Run the generator directly
@@ -68,7 +78,7 @@ Both GLBs passed the Khronos glTF Validator with zero errors and warnings. Three
 ## Roadmap after the first milestone
 
 1. **Desktop studio.** Implemented image import, job progress, a 3D viewport, a persistent asset library, and GLB export.
-2. **Mesh and texture tools.** Evaluate polygon reduction, retopology, repair, UV editing, retexturing, OBJ and STL export, and multi-view generation.
+2. **Mesh and texture tools.** Keep-largest-component cleanup works on Studio GLBs. Evaluate polygon reduction, retopology, repair, UV editing, retexturing, OBJ and STL export, and multi-view generation.
 3. **Additional AI features.** Evaluate text-to-3D, segmentation, rigging, animation, and support for additional local models.
 
 ## Progress log
@@ -79,3 +89,4 @@ Both GLBs passed the Khronos glTF Validator with zero errors and warnings. Three
 | 2026-12-21 | Phase 1 reached the offline image-to-GLB milestone on two inputs. Fixed CUDA linking and GLB bounds. | Connect the Rust generator to a Tauri viewport and surface its progress during generation. |
 | 2026-12-21 | Verified native image selection, CUDA generation and progress, GLB display, viewport modes, library persistence after restart, and byte-identical GLB export. Built the Windows installer and launched the release executable with Vite stopped. | Improve texture projection, detached geometry cleanup, and background isolation. |
 | 2026-12-21 | Redesigned the studio with docked panels, an indeterminate stage display, real mesh statistics and library thumbnails. Used the supplied logo for the native Windows app and installer icons. | Continue mesh and texture improvements. |
+| 2026-12-21 | Verified local prompt editing, original and edited reference selection, and generation of a 51,918-triangle GLB from the edited reference. Added Phase 3 component cleanup and removed 1,840 detached triangles from the cottage while preserving its embedded texture. | Evaluate topology reduction and texture improvements. |

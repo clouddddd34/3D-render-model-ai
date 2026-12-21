@@ -113,6 +113,11 @@ function App() {
   const [viewError, setViewError] = useState('');
   const [stats, setStats] = useState<MeshStats | null>(null);
   const [reference, setReference] = useState<Reference | null>(null);
+  const [edited, setEdited] = useState<Reference | null>(null);
+  const [useEdited, setUseEdited] = useState(false);
+  const [instruction, setInstruction] = useState('');
+  const [editorAvailable, setEditorAvailable] = useState<boolean | null>(null);
+  const [editing, setEditing] = useState(false);
   const [stage, setStage] = useState('');
   const [elapsed, setElapsed] = useState(0);
   const [shading, setShading] = useState<Shading>('Material');
@@ -122,11 +127,13 @@ function App() {
   const [issue, setIssue] = useState<Issue | null>(null);
   const [importing, setImporting] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [cleaning, setCleaning] = useState(false);
   const [notice, setNotice] = useState('');
   const [preferExport, setPreferExport] = useState(true);
   const locked = useRef(false);
   const loadingInput = useRef(false);
   const dialogOpen = useRef(false);
+  const meshJob = useRef(false);
 
   useEffect(() => {
     let active = true;
@@ -153,6 +160,16 @@ function App() {
   }, [selected]);
 
   useEffect(() => () => { if (reference) URL.revokeObjectURL(reference.url); }, [reference]);
+  useEffect(() => () => { if (edited) URL.revokeObjectURL(edited.url); }, [edited]);
+  useEffect(() => {
+    invoke<boolean>('image_editor_available').then(setEditorAvailable).catch(() => setEditorAvailable(false));
+  }, []);
+
+  function clearEdit() {
+    setEdited(null);
+    setUseEdited(false);
+    setInstruction('');
+  }
 
   const importImage = useCallback(async (path: string) => {
     if (locked.current || loadingInput.current) return;
@@ -167,6 +184,9 @@ function App() {
       try { image.src = url; await image.decode(); }
       catch { URL.revokeObjectURL(url); throw new Error('The image could not be decoded.'); }
       setReference({ path, url, name: path.split(/[\\/]/).at(-1) ?? 'Reference image' });
+      setEdited(null);
+      setUseEdited(false);
+      setInstruction('');
       setPreferExport(false);
     } catch (error) {
       setIssue({ title: 'Could not open the image', help: 'Choose a readable PNG, JPEG, or WebP under 32 MB.', detail: String(error) });
@@ -210,8 +230,47 @@ function App() {
     setNotice('');
   }, [selected]);
 
+  const generationReference = useEdited ? edited ?? reference : reference;
+
+  async function editReference() {
+    if (!editorAvailable || !reference || !instruction.trim() || locked.current || loadingInput.current || dialogOpen.current) return;
+    locked.current = true;
+    setEditing(true);
+    setIssue(null);
+    setNotice('');
+    setStage('Starting image editor');
+    setElapsed(0);
+    const startedAt = performance.now();
+    const timer = window.setInterval(() => setElapsed(Math.floor((performance.now() - startedAt) / 1000)), 250);
+    const progress = new Channel<{ label: string }>();
+    progress.onmessage = update => { if (locked.current) setStage(update.label); };
+    try {
+      const path = await invoke<string>('edit_reference', { source: reference.path, instruction: instruction.trim(), progress });
+      const bytes = await invoke<ArrayBuffer>('read_reference', { path });
+      const url = URL.createObjectURL(new Blob([bytes], { type: 'image/png' }));
+      setEdited({ path, url, name: reference.name + ' (edited)' });
+      setUseEdited(true);
+      setPreferExport(false);
+      setNotice('Edited reference ready to review');
+    } catch (error) {
+      const detail = String(error);
+      const issue = generationIssue(error);
+      setIssue({
+        title: issue.title === 'GPU memory ran out' ? issue.title : 'Could not edit the reference',
+        help: issue.title === 'GPU memory ran out' ? 'Close other apps using the GPU, then try editing again.' :
+          /Instruction is too long/.test(detail) ? 'Use a shorter instruction.' : 'Try a shorter edit or run setup.ps1 -ImageEditor to check the model files.',
+        detail,
+      });
+    } finally {
+      clearInterval(timer);
+      locked.current = false;
+      setEditing(false);
+      setStage('');
+    }
+  }
+
   const generate = useCallback(async () => {
-    if (!reference || locked.current || loadingInput.current || dialogOpen.current) return;
+    if (!generationReference || locked.current || loadingInput.current || dialogOpen.current) return;
     locked.current = true;
     setIssue(null);
     setNotice('');
@@ -222,7 +281,7 @@ function App() {
     const progress = new Channel<{ label: string }>();
     progress.onmessage = update => { if (locked.current) setStage(update.label); };
     try {
-      const asset = await invoke<Asset>('generate', { source: reference.path, progress });
+      const asset = await invoke<Asset>('generate', { source: generationReference.path, progress });
       setHistory(list => [asset, ...list.filter(item => item.id !== asset.id)]);
       setShading('Material');
       setWireframe(false);
@@ -236,7 +295,7 @@ function App() {
       locked.current = false;
       setStage('');
     }
-  }, [reference, select]);
+  }, [generationReference, select]);
 
   const exportGlb = useCallback(async () => {
     if (!selected || dialogOpen.current) return;
@@ -257,6 +316,27 @@ function App() {
       setExporting(false);
     }
   }, [selected]);
+
+  async function cleanModel() {
+    if (!selected || !stats || locked.current || meshJob.current) return;
+    meshJob.current = true;
+    setCleaning(true);
+    setIssue(null);
+    setNotice('');
+    try {
+      const { asset, removedTriangles } = await invoke<{ asset: Asset; removedTriangles: number }>('clean_model', { id: selected.id });
+      setHistory(list => [asset, ...list]);
+      select(asset);
+      setNotice('Cleaned copy saved · ' + number.format(removedTriangles) + ' triangles removed');
+    } catch (error) {
+      const detail = String(error);
+      if (detail === 'This model is already one connected component.') setNotice(detail);
+      else setIssue({ title: 'Could not clean the mesh', help: 'Select a model generated by Studio and try again.', detail });
+    } finally {
+      meshJob.current = false;
+      setCleaning(false);
+    }
+  }
 
   const frameModel = useCallback(() => {
     if (stats) setFrameRequest(value => value + 1);
@@ -286,7 +366,7 @@ function App() {
   const model = loaded?.id === selected?.id ? loaded?.bytes ?? null : null;
   const viewportMessage = viewError || (selected ? (stats ? '' : 'Opening model…') : 'Generate or select a model to inspect it here.');
   const modelPreferred = Boolean(selected && preferExport && !busy);
-  const status = busy ? stage : issue ? issue.title : viewError ? 'Preview unavailable' : exporting ? 'Exporting GLB' :
+  const status = busy ? stage : cleaning ? 'Cleaning mesh' : issue ? issue.title : viewError ? 'Preview unavailable' : exporting ? 'Exporting GLB' :
     importing ? 'Reading reference image' : selected && !stats ? 'Opening model' : notice ||
     (reference ? 'Ready to generate' : selected ? 'Model ready' : 'Add a reference image');
 
@@ -310,11 +390,18 @@ function App() {
         <h1 className="panel-heading" id="reference-title">Reference image</h1>
         <div className="panel-body">
           {reference ? <>
-            <div className={'reference-preview' + (dragging ? ' dragging' : '')}><img src={reference.url} alt="Selected reference"/></div>
+            {edited ? <div className="reference-versions" role="group" aria-label="Reference used for generation">
+              <button type="button" aria-pressed={!useEdited} disabled={inputLocked} onClick={() => { setUseEdited(false); setPreferExport(false); }}>
+                <img src={reference.url} alt=""/> Original
+              </button>
+              <button type="button" aria-pressed={useEdited} disabled={inputLocked} onClick={() => { setUseEdited(true); setPreferExport(false); }}>
+                <img src={edited.url} alt=""/> Edited
+              </button>
+            </div> : <div className={'reference-preview' + (dragging ? ' dragging' : '')}><img src={reference.url} alt="Selected reference"/></div>}
             <p className="filename" title={reference.name}>{reference.name}</p>
             <div className="reference-controls">
               <button type="button" disabled={inputLocked || exporting} onClick={choose}>Replace</button>
-              <button type="button" disabled={inputLocked} onClick={() => { setReference(null); setIssue(null); setNotice(''); }}>Remove</button>
+              <button type="button" disabled={inputLocked} onClick={() => { setReference(null); clearEdit(); setIssue(null); setNotice(''); }}>Remove</button>
             </div>
           </> : <button type="button" className={'dropzone' + (dragging ? ' dragging' : '')} disabled={inputLocked || exporting} onClick={choose}>
             <ImagePlus size={20} aria-hidden="true"/>
@@ -323,12 +410,22 @@ function App() {
           </button>}
           <p className="model-engine">Hunyuan3D Mini Turbo, runs on your GPU</p>
           <button type="button" className={'full-width' + (modelPreferred ? '' : ' primary')}
-            disabled={!canGenerate || exporting} onClick={generate}>{busy ? 'Generating…' : 'Generate'}</button>
+            disabled={!canGenerate || exporting} onClick={generate}>{busy && !editing ? 'Generating…' : 'Generate'}</button>
           {!reference && <p className="field-hint">Add an image to generate</p>}
           {busy && <div className="generation-progress">
             <div className="generation-stage"><span>{stage}</span><time>{duration(elapsed)}</time></div>
             <div className="indeterminate" role="progressbar" aria-label="Generation in progress"><span/></div>
           </div>}
+          {reference && <details className="edit-reference">
+            <summary>Edit reference</summary>
+            {editorAvailable ? <>
+              <label htmlFor="edit-instruction">Instruction</label>
+              <textarea id="edit-instruction" value={instruction} maxLength={280} rows={2}
+                placeholder="Make the blue roof red" disabled={inputLocked} onChange={event => setInstruction(event.target.value)}/>
+              <button type="button" className="full-width" disabled={inputLocked || !instruction.trim() || exporting}
+                onClick={editReference}>{editing ? 'Editing…' : 'Preview edit'}</button>
+            </> : <p className="field-hint">{editorAvailable === null ? 'Checking local image editor…' : 'Install the local editor with setup.ps1 -ImageEditor, then reopen Studio.'}</p>}
+          </details>}
           {issue && <div className="issue" role="alert">
             <div className="issue-heading"><strong>{issue.title}</strong><button type="button" className="icon-button"
               aria-label="Dismiss error" title="Dismiss error" onClick={() => setIssue(null)}><X size={15}/></button></div>
@@ -373,6 +470,13 @@ function App() {
           </dl> : <p className="field-hint">No model selected.</p>}
           <button type="button" className={'full-width export' + (modelPreferred ? ' primary' : '')}
             disabled={!canExport} onClick={exportGlb}><ArrowDownToLine size={15} aria-hidden="true"/> Export GLB</button>
+          {stats && <section className="edit-reference">
+            <h2>Mesh cleanup</h2>
+            <p className="field-hint">Save a copy with just the largest connected part.</p>
+            <button type="button" className="full-width export" onClick={cleanModel} disabled={cleaning || busy}>
+              {cleaning ? 'Cleaning mesh…' : 'Keep largest component'}
+            </button>
+          </section>}
         </div>
       </aside>
     </main>

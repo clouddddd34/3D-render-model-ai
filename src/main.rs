@@ -1,3 +1,4 @@
+mod editor;
 mod export;
 mod model;
 mod weights;
@@ -77,6 +78,22 @@ fn model_input(image: &RgbaImage) -> RgbImage {
 fn main() -> Result<()> {
     let start = Instant::now();
     let args: Vec<_> = std::env::args_os().skip(1).collect();
+    if args.first().is_some_and(|arg| arg == "--edit-image") {
+        ensure!(
+            args.len() == 5,
+            "Usage: creator3d --edit-image <input> <output.png> <instruction> <model directory>"
+        );
+        ensure!(
+            Cuda::is_available(),
+            "CUDA is unavailable. Check the driver and LibTorch build"
+        );
+        return editor::run(
+            Path::new(&args[1]),
+            Path::new(&args[2]),
+            args[3].to_str().context("Invalid instruction text")?,
+            Path::new(&args[4]),
+        );
+    }
     ensure!(
         args.len() == 2 || (args.len() == 1 && args[0] == "--smoke"),
         "Usage: creator3d <input.png> <output.glb> or --smoke"

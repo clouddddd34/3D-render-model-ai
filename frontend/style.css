@@ -118,6 +118,23 @@ strong { font-weight: 600; }
 .reference-preview img { max-width: 100%; max-height: 100%; padding: 4px; object-fit: contain; }
 .filename { margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .reference-controls { display: flex; gap: 8px; margin-top: 8px; }
+.reference-versions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.reference-versions button { min-width: 0; }
+.reference-versions img { display: block; width: 100%; height: clamp(60px, 16vh, 136px); object-fit: contain; }
+.edit-reference { border-top: 1px solid var(--divider); margin-top: 12px; padding-top: 8px; }
+.edit-reference label { display: block; margin-top: 8px; }
+.edit-reference textarea {
+  display: block;
+  width: 100%;
+  margin: 4px 0 8px;
+  padding: 4px 8px;
+  resize: vertical;
+  color: var(--foreground);
+  background: var(--control);
+  border: 1px solid var(--divider);
+  border-radius: 3px;
+  font: inherit;
+}
 .model-engine { margin: 12px 0 8px; }
 .full-width { width: 100%; }
 .field-hint, .filename, .model-engine, .generation-stage, .library-empty {
