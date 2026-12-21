@@ -13,10 +13,19 @@ Longevity is the priority. Keep the generation pipeline behind a small Rust inte
 - The machine's NVIDIA GeForce RTX 4050 Laptop GPU was detected with 6,141 MiB of VRAM. Windows is the first platform.
 - REA 7.2.0 and its skill were installed locally and registered with Codex. The MCP server answered a tool-list request, and REA was visible in Codex after restart. Use it as an optional development tool for observing workflows when needed.
 - Tripo's publicly documented image-to-3D workflow was reviewed. No Tripo API was connected.
-- Phase 1 runs as a Windows command-line tool. It accepts PNG, JPEG, and WebP images, reports progress, and writes a textured GLB. Two example files passed validation and opened in Three.js. The desktop interface is planned for Phase 2.
+- Phase 1 runs as a Windows command-line tool. It accepts PNG, JPEG, and WebP images, reports progress, and writes a textured GLB. Two example files passed validation and opened in Three.js.
+- Phase 2 adds a Tauri desktop studio with image import, live generation progress, a persistent model library, an orbitable 3D viewport, and native GLB export.
 - The first model is **Hunyuan3D 2 Mini Turbo**. The original candidate, Stable Fast 3D, required gated Hugging Face access. Mini Turbo offered a downloadable FP16 checkpoint with all three network stages. The generator runs locally with Rust and CUDA. [Model card](https://huggingface.co/tencent/Hunyuan3D-2mini) and [license](HUNYUAN-LICENSE.txt)
 
-## Run Phase 1
+## Run the desktop studio
+
+From the repository root on Windows, install Node.js, run `npm ci` once, and complete the generator setup below. Launch with `.\studio.ps1`. Use `.\studio.ps1 -Build` to produce the Windows x64 installer under `src-tauri/target/release/bundle/nsis`. The installer bundles the generator executable. The studio reads the model weights and LibTorch from the same setup directory as the CLI.
+
+Import a PNG, JPEG, or WebP using the file picker or drag and drop. Click **Generate 3D model** to run the CUDA worker. The viewport supports orbit, zoom, reset, and material, clay, and wireframe views. Select a saved model from the library and click **Export GLB** to copy it to another folder.
+
+The studio runs the existing Rust generator as a child process, with one GPU job at a time. The app stores each finished GLB and its metadata under `%LOCALAPPDATA%\com.creator3d.studio\models`. Windows WebView2 renders the embedded React and Three.js interface in the installed app.
+
+## Run the generator directly
 
 Use PowerShell in the repository root on Windows x64. This machine already has the files. On a new machine install Rust with the MSVC toolchain, Visual Studio 2022 C++ build tools and a CUDA 12.8 compatible NVIDIA driver. Run `./setup.ps1` once online to fetch the locked Rust dependencies, LibTorch and model weights. The downloads and extracted runtime use several GB in `%LOCALAPPDATA%\Creator3D`.
 
@@ -45,18 +54,18 @@ Both GLBs passed the Khronos glTF Validator with zero errors and warnings. Three
 | Layer | Technology | Reason |
 | --- | --- | --- |
 | Desktop shell and core | Tauri 2 and Rust | Package a Windows desktop app with local filesystem access and a Rust backend. |
-| Interface | React, TypeScript, Vite, and Tailwind CSS | Build the studio interface with typed components and a fast development loop. |
-| 3D viewport | Three.js and React Three Fiber | Load GLB assets and build interactive orbit, zoom, wireframe, and material previews. |
+| Interface | React, TypeScript, Vite, and CSS | Build the studio interface with typed components and local styles. |
+| 3D viewport | Three.js | Load GLB assets and provide interactive orbit, zoom, wireframe, and material previews. |
 | Model inference | `tch-rs`, CUDA-enabled LibTorch, and SafeTensors | Load pretrained weights from Rust and use PyTorch's native tensor engine without a Python runtime. |
 | Image processing | Rust `image` | Decode, isolate, resize and composite the subject locally. |
 | Geometry | Rust and `fast-surface-nets` | Extract a triangle mesh from the model's occupancy field. Rust code projects the texture and packs the GLB. |
-| Jobs | Tokio with one generation job at a time | Keep the interface responsive and avoid competing GPU allocations. |
-| Storage | SQLite via `rusqlite` and local files | Store job and project metadata in SQLite and keep images and GLBs on disk. |
+| Jobs | Tauri worker and a CUDA child process | Keep the interface responsive and limit the studio to one generation job at a time. |
+| Storage | Local GLB files and JSON metadata | Reopen generated assets after restarting the studio. |
 | Asset format | GLB (binary glTF) | Store geometry, materials, and textures in one file for preview and export. |
 
 ## Roadmap after the first milestone
 
-1. **Desktop studio.** Add drag-and-drop import, job progress, a 3D viewport, an asset library, and GLB export.
+1. **Desktop studio.** Implemented image import, job progress, a 3D viewport, a persistent asset library, and GLB export.
 2. **Mesh and texture tools.** Evaluate polygon reduction, retopology, repair, UV editing, retexturing, OBJ and STL export, and multi-view generation.
 3. **Additional AI features.** Evaluate text-to-3D, segmentation, rigging, animation, and support for additional local models.
 
@@ -66,3 +75,4 @@ Both GLBs passed the Khronos glTF Validator with zero errors and warnings. Three
 | --- | --- | --- |
 | 2026-12-21 | Verified GPU, connected REA to Codex, reviewed Tripo's public workflow, and documented the Rust-first architecture. | Run the Rust and CUDA smoke test on Windows. |
 | 2026-12-21 | Phase 1 reached the offline image-to-GLB milestone on two inputs. Fixed CUDA linking and GLB bounds. | Connect the Rust generator to a Tauri viewport and surface its progress during generation. |
+| 2026-12-21 | Verified native image selection, CUDA generation and progress, GLB display, viewport modes, library persistence after restart, and byte-identical GLB export. Built the Windows installer and launched the release executable with Vite stopped. | Improve texture projection, detached geometry cleanup, and background isolation. |

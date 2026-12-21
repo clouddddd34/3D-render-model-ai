@@ -1,0 +1,21 @@
+[package]
+name = "creator3d-studio"
+version = "0.1.0"
+edition = "2024"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4", "serde"] }
+tempfile = "3"
+
+[profile.dev]
+debug = 0
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]
