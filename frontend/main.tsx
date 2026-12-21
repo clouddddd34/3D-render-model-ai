@@ -165,10 +165,17 @@ function App() {
     invoke<boolean>('image_editor_available').then(setEditorAvailable).catch(() => setEditorAvailable(false));
   }, []);
 
-  function clearEdit() {
+  function discardEdit() {
     setEdited(null);
     setUseEdited(false);
+  }
+
+  function removeReference() {
+    setReference(null);
+    discardEdit();
     setInstruction('');
+    setIssue(null);
+    setNotice('');
   }
 
   const importImage = useCallback(async (path: string) => {
@@ -391,17 +398,31 @@ function App() {
         <div className="panel-body">
           {reference ? <>
             {edited ? <div className="reference-versions" role="group" aria-label="Reference used for generation">
-              <button type="button" aria-pressed={!useEdited} disabled={inputLocked} onClick={() => { setUseEdited(false); setPreferExport(false); }}>
-                <img src={reference.url} alt=""/> Original
+              <div className="reference-tile">
+                <button type="button" className="reference-choice" aria-pressed={!useEdited} disabled={inputLocked} onClick={() => { setUseEdited(false); setPreferExport(false); }}>
+                  <img src={reference.url} alt=""/> Original
+                </button>
+                <button type="button" className="icon-button reference-dismiss" aria-label="Remove reference image" title="Remove reference image" disabled={inputLocked} onClick={removeReference}>
+                  <X size={15} aria-hidden="true"/>
+                </button>
+              </div>
+              <div className="reference-tile">
+                <button type="button" className="reference-choice" aria-pressed={useEdited} disabled={inputLocked} onClick={() => { setUseEdited(true); setPreferExport(false); }}>
+                  <img src={edited.url} alt=""/> Edited
+                </button>
+                <button type="button" className="icon-button reference-dismiss" aria-label="Discard edited image" title="Discard edited image" disabled={inputLocked} onClick={() => { discardEdit(); setNotice(''); }}>
+                  <X size={15} aria-hidden="true"/>
+                </button>
+              </div>
+            </div> : <div className={'reference-preview reference-tile' + (dragging ? ' dragging' : '')}>
+              <img src={reference.url} alt="Selected reference"/>
+              <button type="button" className="icon-button reference-dismiss" aria-label="Remove reference image" title="Remove reference image" disabled={inputLocked} onClick={removeReference}>
+                <X size={15} aria-hidden="true"/>
               </button>
-              <button type="button" aria-pressed={useEdited} disabled={inputLocked} onClick={() => { setUseEdited(true); setPreferExport(false); }}>
-                <img src={edited.url} alt=""/> Edited
-              </button>
-            </div> : <div className={'reference-preview' + (dragging ? ' dragging' : '')}><img src={reference.url} alt="Selected reference"/></div>}
+            </div>}
             <p className="filename" title={reference.name}>{reference.name}</p>
             <div className="reference-controls">
               <button type="button" disabled={inputLocked || exporting} onClick={choose}>Replace</button>
-              <button type="button" disabled={inputLocked} onClick={() => { setReference(null); clearEdit(); setIssue(null); setNotice(''); }}>Remove</button>
             </div>
           </> : <button type="button" className={'dropzone' + (dragging ? ' dragging' : '')} disabled={inputLocked || exporting} onClick={choose}>
             <ImagePlus size={20} aria-hidden="true"/>

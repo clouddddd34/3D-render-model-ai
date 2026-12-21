@@ -119,7 +119,9 @@ strong { font-weight: 600; }
 .filename { margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .reference-controls { display: flex; gap: 8px; margin-top: 8px; }
 .reference-versions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.reference-versions button { min-width: 0; }
+.reference-tile { position: relative; min-width: 0; }
+.reference-choice { width: 100%; }
+.reference-dismiss { position: absolute; top: 4px; right: 4px; }
 .reference-versions img { display: block; width: 100%; height: clamp(60px, 16vh, 136px); object-fit: contain; }
 .edit-reference { border-top: 1px solid var(--divider); margin-top: 12px; padding-top: 8px; }
 .edit-reference label { display: block; margin-top: 8px; }

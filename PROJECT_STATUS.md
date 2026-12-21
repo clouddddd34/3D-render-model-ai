@@ -21,7 +21,7 @@ Longevity is the priority. Keep the generation pipeline behind a small Rust inte
 
 From the repository root on Windows, install Node.js, run `npm ci` once, and complete the generator setup below. Launch with `.\studio.ps1`. Use `.\studio.ps1 -Build` to produce the Windows x64 installer under `src-tauri/target/release/bundle/nsis`. The installer bundles the generator executable. The studio reads the model weights and LibTorch from the same setup directory as the CLI.
 
-Import a PNG, JPEG, or WebP using the file picker or drag and drop. Click **Generate** to run the CUDA worker and see the active stage and elapsed time. Inspect the result in material, clay, or wireframe mode. The model panel shows mesh counts and size, and the bottom library shows previews rendered from the saved GLBs. Use **Export GLB** to copy a model to another folder.
+Import a PNG, JPEG, or WebP using the file picker or drag and drop. Use the × on the image to clear the reference, or the × on the edited preview to discard just that version. Click **Generate** to run the CUDA worker and see the active stage and elapsed time. Inspect the result in material, clay, or wireframe mode. The model panel shows mesh counts and size, and the bottom library shows previews rendered from the saved GLBs. Use **Export GLB** to copy a model to another folder.
 
 Keyboard shortcuts are **Ctrl+O** to open an image, **Ctrl+Enter** to generate, **Ctrl+E** to export, and **F** to frame the model.
 
