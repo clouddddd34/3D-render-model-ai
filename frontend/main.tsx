@@ -6,7 +6,6 @@ import { open, save } from '@tauri-apps/plugin-dialog';
 import { ArrowDownToLine, ChevronDown, Frame, Grid3X3, ImagePlus, X } from 'lucide-react';
 import { Viewport, type MeshStats, type Shading } from './Viewport';
 import { useThumbnail } from './thumbnails';
-import toolbarLogo from '../src-tauri/icons/toolbar.png';
 import './style.css';
 
 interface Asset { id: string; name: string; createdAt: number; bytes: number }
@@ -293,7 +292,6 @@ function App() {
 
   return <div className="shell">
     <nav className="top-toolbar" aria-label="Studio menus">
-      <img className="toolbar-logo" src={toolbarLogo} alt="Creator3D Studio" width={28} height={28}/>
       <Menu name="File" actions={[
         { label: 'Open image…', shortcut: 'Ctrl+O', run: choose, disabled: inputLocked || exporting },
         { label: 'Generate', shortcut: 'Ctrl+Enter', run: generate, disabled: !canGenerate || exporting },
