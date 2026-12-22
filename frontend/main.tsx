@@ -4,11 +4,25 @@ import { Channel, invoke } from '@tauri-apps/api/core';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { ArrowDownToLine, ChevronDown, Frame, Grid3X3, ImagePlus, X } from 'lucide-react';
-import { Viewport, type MeshStats, type Shading } from './Viewport';
+import { Viewport, type Defects, type MeshStats, type Shading } from './Viewport';
 import { useThumbnail } from './thumbnails';
 import './style.css';
 
-interface Asset { id: string; name: string; createdAt: number; bytes: number }
+interface Asset {
+  id: string; name: string; createdAt: number; bytes: number;
+  skeuos?: MeshReport;
+}
+interface MeshReport {
+  triangles: number;
+  degenerateTriangles: number;
+  quality?: {
+    components: number; boundaryEdges: number; nonManifoldEdges: number;
+    windingConflicts: number; textureIssue: string | null; texturePresent: boolean;
+    refinedTexture?: boolean;
+    cleanupBlocked: string | null; removableTriangles: number;
+    defects?: Defects | null;
+  } | null;
+}
 interface Reference { path: string; name: string; url: string }
 interface MenuAction {
   label: string;
@@ -105,6 +119,258 @@ function LibraryItem({ asset, selected, onSelect }: { asset: Asset; selected: bo
   </button>;
 }
 
+function CleanupPreview({ asset, removed, saving, cancel, saveCopy }: {
+  asset: Asset; removed: number; saving: boolean; cancel: () => void; saveCopy: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [model, setModel] = useState<ArrayBuffer | null>(null);
+  const [stats, setStats] = useState<MeshStats | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let active = true;
+    const element = dialog.current!;
+    element.showModal();
+    invoke<ArrayBuffer>('preview_cleanup', { id: asset.id })
+      .then(bytes => { if (active) setModel(bytes); })
+      .catch(reason => { if (active) setError(String(reason)); });
+    return () => { active = false; element.close(); };
+  }, [asset.id]);
+  return <dialog className="cleanup-preview" ref={dialog} aria-labelledby="preview-title"
+    onCancel={e => { e.preventDefault(); if (!saving) cancel(); }}>
+    <h2 id="preview-title">Keep largest component</h2>
+    <div className="viewport-stage">
+      <Viewport model={model} shading="Material" wireframe={false} frameRequest={0} onStats={setStats} onError={setError}/>
+      {!stats && <p className="viewport-message">{error || 'Preparing preview…'}</p>}
+    </div>
+    <p>{stats && number.format(stats.triangles) + ' triangles kept · '}{number.format(removed)} removed</p>
+    <p className="field-hint">Check for missing details. Saving creates a copy and keeps the original.</p>
+    <footer>
+      <button type="button" onClick={cancel} disabled={saving}>Cancel</button>
+      <button type="button" className="primary" onClick={saveCopy} disabled={!stats || saving || !!error}>
+        {saving ? 'Saving…' : 'Save copy'}
+      </button>
+    </footer>
+  </dialog>;
+}
+
+type RepairOptions = { fillHoles: boolean; splitEdges: boolean };
+type RepairRequest = { before: MeshReport; options: RepairOptions };
+
+function EdgeKey({ defects }: { defects: Defects }) {
+  return <p className="edge-key">
+    {defects.open.length > 0 && <span>Open</span>}
+    {defects.multiple.length > 0 && <span className="multiple">Non-manifold</span>}
+    {defects.winding.length > 0 && <span className="winding">Winding</span>}
+    {defects.truncated && 'First 4,096 edges only'}
+  </p>;
+}
+
+function RepairPreview({ asset, original, request, cancel, onSaved }: {
+  asset: Asset; original: ArrayBuffer; request: RepairRequest; cancel: () => void; onSaved: (asset: Asset) => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [copy, setCopy] = useState<ArrayBuffer | null>(null);
+  const [after, setAfter] = useState<MeshReport>();
+  const [before, setBefore] = useState(false);
+  const [markers, setMarkers] = useState(true);
+  const [stats, setStats] = useState<MeshStats | null>(null);
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const q = request.before.quality!;
+  const result = after?.quality;
+  const edges = before ? q.defects : result?.defects;
+  useEffect(() => {
+    let active = true;
+    const element = dialog.current!;
+    element.showModal();
+    const report = new Channel<MeshReport>();
+    report.onmessage = value => { if (active) setAfter(value); };
+    invoke<ArrayBuffer>('preview_repair', { id: asset.id, options: request.options, report })
+      .then(bytes => { if (active) setCopy(bytes); })
+      .catch(reason => { if (active) setError(String(reason)); });
+    return () => { active = false; element.close(); };
+  }, [asset.id, request]);
+  async function saveRepair() {
+    setSaving(true);
+    try {
+      onSaved(await invoke<Asset>('save_repair', { id: asset.id, options: request.options }));
+    } catch (reason) { setSaving(false); setError(String(reason)); }
+  }
+  function compare(showOriginal: boolean) {
+    if (before !== showOriginal) { setStats(null); setBefore(showOriginal); }
+  }
+  return <dialog className="cleanup-preview repair-preview" ref={dialog} aria-labelledby="repair-title"
+    onCancel={e => { e.preventDefault(); if (!saving) cancel(); }}>
+    <div className="repair-controls">
+      <h2 id="repair-title">Skeuos repair</h2>
+      <label><input type="checkbox" checked={markers} onChange={e => setMarkers(e.target.checked)}/> Mark edges</label>
+      <button aria-pressed={before} disabled={!copy} onClick={() => compare(true)}>Before</button>
+      <button aria-pressed={!before} disabled={!copy} onClick={() => compare(false)}>After</button>
+    </div>
+    <div className="viewport-stage">
+      <Viewport model={before ? original : copy} shading="Material" wireframe={false} preserveView
+        defects={markers ? edges ?? undefined : undefined} frameRequest={0} onStats={setStats} onError={setError}/>
+      {!stats && !error && <p className="viewport-message">Checking repair…</p>}
+      {markers && edges && <EdgeKey defects={edges}/>}
+    </div>
+    {error && <p role="alert">{error}</p>}
+    {result && after && <>
+      <table aria-label="Repair comparison">
+        <thead><tr><th>Mesh</th><th>Open edges</th><th>Non-manifold</th><th>Winding</th><th>Parts</th><th>Triangles</th></tr></thead>
+        <tbody>{([request.before, after]).map((r, i) => <tr key={i}>
+          <th>{i ? 'After' : 'Before'}</th><td>{r.quality!.boundaryEdges}</td><td>{r.quality!.nonManifoldEdges}</td>
+          <td>{r.quality!.windingConflicts}</td><td>{r.quality!.components}</td><td>{number.format(r.triangles)}</td>
+        </tr>)}</tbody>
+      </table>
+      {q.components !== result.components && <p className="part-change" role="status">Connected parts changed from {q.components} to {result.components}. Check the separated surfaces before saving.</p>}
+      <p className="field-hint">{result.boundaryEdges + result.nonManifoldEdges + result.windingConflicts > 0
+        ? 'Some edge issues remain. ' : ''}Check for intentional openings and texture changes. Your original stays in the library.</p>
+    </>}
+    <footer>
+      <button onClick={cancel} disabled={saving}>Cancel</button>
+      <button className="primary" onClick={saveRepair} disabled={saving || !result || !!error || !stats || before}>
+        {saving ? 'Saving…' : 'Save repaired copy'}
+      </button>
+    </footer>
+  </dialog>;
+}
+
+interface RefinementRequest {
+  surface: boolean;
+  texture: boolean;
+  reference: string | null;
+}
+
+function RefinementPreview({ asset, original, request, cancel, onSaved }: {
+  asset: Asset; original: ArrayBuffer; request: RefinementRequest;
+  cancel: () => void; onSaved: (asset: Asset) => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [copy, setCopy] = useState<ArrayBuffer | null>(null);
+  const [before, setBefore] = useState(false);
+  const [stats, setStats] = useState<MeshStats | null>(null);
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [shading, setShading] = useState<Shading>(request.texture ? 'Material' : 'Clay');
+  const [ticket] = useState(() => crypto.randomUUID());
+  useEffect(() => {
+    let active = true;
+    const element = dialog.current!;
+    element.showModal();
+    const { surface, texture, reference } = request;
+    invoke('refinement_session', { ticket, active: true })
+      .then(() => active ? invoke<ArrayBuffer>('preview_refinement', { id: asset.id, ticket, options: { surface, texture }, reference }) : null)
+      .then(bytes => { if (active) setCopy(bytes); })
+      .catch(reason => { if (active) setError(String(reason)); });
+    return () => {
+      active = false;
+      element.close();
+      void invoke('refinement_session', { ticket, active: false }).catch(() => {});
+    };
+  }, [ticket, request, asset.id]);
+  async function save() {
+    setSaving(true);
+    try { onSaved(await invoke<Asset>('save_refinement', { ticket })); }
+    catch (reason) { setSaving(false); setError(String(reason)); }
+  }
+  function compare(showOriginal: boolean) {
+    if (before !== showOriginal) { setStats(null); setBefore(showOriginal); }
+  }
+  return <dialog className="cleanup-preview repair-preview" ref={dialog} aria-labelledby="refine-title"
+    onCancel={e => { e.preventDefault(); if (!saving) cancel(); }}>
+    <div className="repair-controls">
+      <h2 id="refine-title">Skeuos refinement</h2>
+      <select value={shading} onChange={e => setShading(e.target.value as Shading)} aria-label="Preview material">
+        <option>Material</option><option>Clay</option>
+      </select>
+      <button aria-pressed={before} disabled={!copy || saving} onClick={() => compare(true)}>Before</button>
+      <button aria-pressed={!before} disabled={!copy || saving} onClick={() => compare(false)}>After</button>
+    </div>
+    <div className="viewport-stage">
+      <Viewport model={before ? original : copy} shading={shading} wireframe={false} preserveView
+        frameRequest={0} onStats={setStats} onError={setError}/>
+      {!stats && !error && <p className="viewport-message">{copy ? 'Opening model…' : 'Refining on CPU…'}</p>}
+    </div>
+    {error && <p role="alert">{error}</p>}
+    <p>{[request.surface && 'Surface smoothing', request.texture && (request.reference ? 'Reference projection' : 'Embedded texture refinement'),
+      stats && number.format(stats.triangles) + ' triangles'].filter(Boolean).join(' · ')}</p>
+    <p className="field-hint">{request.texture ? 'Rotate to inspect the sides and back. Unseen colors are estimated. ' : ''}Saving keeps the original.</p>
+    <footer>
+      <button onClick={cancel} disabled={saving}>Cancel</button>
+      <button className="primary" disabled={saving || !!error || before || !copy || !stats} onClick={save}>
+        {saving ? 'Saving…' : 'Save refined copy'}
+      </button>
+    </footer>
+  </dialog>;
+}
+
+function MeshChecks({ asset, busy, preview, repair, overlay, setOverlay, reference, refine }: {
+  asset: Asset; busy: boolean; preview: (removed: number) => void; repair: (request: RepairRequest) => void;
+  overlay?: Defects; setOverlay: (value?: Defects) => void;
+  reference: Reference | null; refine: (request: RefinementRequest) => void;
+}) {
+  const [surface, setSurface] = useState(false);
+  const [texture, setTexture] = useState(true);
+  const [usePath, setUsePath] = useState<string | null>(null);
+  const [fill, setFill] = useState(true);
+  const [split, setSplit] = useState(true);
+  const [report, setReport] = useState(asset.skeuos);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    if (asset.skeuos?.quality?.defects) return;
+    let active = true;
+    invoke<MeshReport>('inspect_model', { id: asset.id })
+      .then(result => { if (active) setReport(result); })
+      .catch(reason => { if (active) setError(String(reason)); });
+    return () => { active = false; };
+  }, [asset]);
+  const q = report?.quality;
+  if (!report || !q) return <p className="field-hint">{error || 'Checking mesh…'}</p>;
+  const options = { fillHoles: fill && q.boundaryEdges > 0, splitEdges: split && q.nonManifoldEdges > 0 };
+  const path = reference && usePath === reference.path ? reference.path : null;
+  const canTexture = q.texturePresent && !q.textureIssue && (!q.refinedTexture || !!path);
+  return <>
+    <section className="edit-reference">
+      <h2>Skeuos refinement</h2>
+      {q.texturePresent && <>
+        <label><input type="checkbox" checked={texture && canTexture} disabled={!canTexture} onChange={e => setTexture(e.target.checked)}/> Refine texture</label>
+        {reference && <label title={reference.name}><input type="checkbox" checked={!!path} onChange={e => {
+          setUsePath(e.target.checked ? reference.path : null);
+          if (e.target.checked) setTexture(true);
+        }}/> Use loaded reference</label>}
+        <p className="field-hint">{path ? 'Use only the matching front view.' : q.refinedTexture ? 'Texture already refined. Load its original reference to rebuild.' : 'Uses the embedded colors. Load the original for more detail.'}</p>
+      </>}
+      <label><input type="checkbox" checked={surface} onChange={e => setSurface(e.target.checked)}/> Smooth surface</label>
+      <button className="full-width export" disabled={busy || !(surface || (texture && canTexture))}
+        onClick={() => refine({ surface, texture: texture && canTexture, reference: texture && canTexture ? path : null })}>Preview refinement</button>
+    </section>
+    <section className="edit-reference">
+    <h2>Skeuos mesh checks</h2>
+    {q.defects && q.boundaryEdges + q.nonManifoldEdges + q.windingConflicts > 0 && <>
+      <label><input type="checkbox" checked={!!overlay} onChange={e => setOverlay(e.target.checked ? q.defects! : undefined)}/> Highlight edges through mesh</label>
+      {overlay && <EdgeKey defects={overlay}/>}
+    </>}
+    <dl className="model-info mesh-checks">
+      <div title="Parts connected through matching positions, including texture seams"><dt>Connected parts</dt><dd>{number.format(q.components)}</dd></div>
+      <div title="Edges belonging to one triangle"><dt>Open edges</dt><dd>{number.format(q.boundaryEdges)}</dd></div>
+      <div title="Edges shared by three or more triangles"><dt>Non-manifold edges</dt><dd>{number.format(q.nonManifoldEdges)}</dd></div>
+      <div title="Two triangles traverse their shared edge in the same direction"><dt>Winding conflicts</dt><dd>{number.format(q.windingConflicts)}</dd></div>
+      <div><dt>Zero-area faces</dt><dd>{number.format(report.degenerateTriangles)}</dd></div>
+    </dl>
+    <p className="field-hint">{q.textureIssue ?? (q.texturePresent ? 'Embedded texture and UVs found.' : 'No base color texture.')}</p>
+    {!q.textureIssue && (q.boundaryEdges > 0 || q.nonManifoldEdges > 0) && <div className="repair-options">
+      {q.boundaryEdges > 0 && <label><input type="checkbox" checked={fill} onChange={e => setFill(e.target.checked)}/> Fill small holes</label>}
+      {q.nonManifoldEdges > 0 && <label><input type="checkbox" checked={split} onChange={e => setSplit(e.target.checked)}/> Separate pinched surfaces</label>}
+      <button className="full-width export primary" disabled={busy || !(options.fillHoles || options.splitEdges)}
+        onClick={() => repair({ before: report, options })}>Preview repair</button>
+    </div>}
+    <p className="field-hint">{q.cleanupBlocked ?? `Keeping the largest part removes ${number.format(q.removableTriangles)} triangles.`}</p>
+    {!q.cleanupBlocked && <button type="button" className="full-width export" onClick={() => preview(q.removableTriangles)} disabled={busy}>
+      Preview cleanup
+    </button>}
+  </section></>;
+}
+
 function App() {
   const [history, setHistory] = useState<Asset[]>([]);
   const [historyLoaded, setHistoryLoaded] = useState(false);
@@ -128,6 +394,11 @@ function App() {
   const [importing, setImporting] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [cleaning, setCleaning] = useState(false);
+  const [previewRemoval, setPreviewRemoval] = useState<number | null>(null);
+  const [overlay, setOverlay] = useState<Defects>();
+  const [repair, setRepair] = useState<RepairRequest | null>(null);
+  const [refinement, setRefinement] = useState<RefinementRequest | null>(null);
+  const [refineTexture, setRefineTexture] = useState(true);
   const [notice, setNotice] = useState('');
   const [preferExport, setPreferExport] = useState(true);
   const locked = useRef(false);
@@ -230,6 +501,9 @@ function App() {
 
   const select = useCallback((asset: Asset) => {
     if (asset.id === selected?.id) return;
+    setOverlay(undefined);
+    setRepair(null);
+    setRefinement(null);
     setStats(null);
     setViewError('');
     setSelected(asset);
@@ -288,12 +562,12 @@ function App() {
     const progress = new Channel<{ label: string }>();
     progress.onmessage = update => { if (locked.current) setStage(update.label); };
     try {
-      const asset = await invoke<Asset>('generate', { source: generationReference.path, progress });
+      const asset = await invoke<Asset>('generate', { source: generationReference.path, progress, refineTexture });
       setHistory(list => [asset, ...list.filter(item => item.id !== asset.id)]);
       setShading('Material');
       setWireframe(false);
       select(asset);
-      setNotice('Model added to library');
+      setNotice(refineTexture && !asset.skeuos?.quality?.refinedTexture ? 'Model saved with original texture · refinement unavailable' : 'Model added to library');
     } catch (error) {
       setPreferExport(false);
       setIssue(generationIssue(error));
@@ -302,7 +576,7 @@ function App() {
       locked.current = false;
       setStage('');
     }
-  }, [generationReference, select]);
+  }, [generationReference, select, refineTexture]);
 
   const exportGlb = useCallback(async () => {
     if (!selected || dialogOpen.current) return;
@@ -336,11 +610,10 @@ function App() {
       select(asset);
       setNotice('Cleaned copy saved · ' + number.format(removedTriangles) + ' triangles removed');
     } catch (error) {
-      const detail = String(error);
-      if (detail === 'This model is already one connected component.') setNotice(detail);
-      else setIssue({ title: 'Could not clean the mesh', help: 'Select a model generated by Studio and try again.', detail });
+      setIssue({ title: 'Could not save the cleaned copy', help: 'The original model is unchanged.', detail: String(error) });
     } finally {
       meshJob.current = false;
+      setPreviewRemoval(null);
       setCleaning(false);
     }
   }
@@ -351,7 +624,7 @@ function App() {
 
   useEffect(() => {
     function shortcuts(event: KeyboardEvent) {
-      if (event.repeat || event.isComposing || event.altKey || event.metaKey) return;
+      if (refinement || repair || previewRemoval !== null || event.repeat || event.isComposing || event.altKey || event.metaKey) return;
       if (event.target instanceof HTMLElement && (event.target.isContentEditable ||
         event.target.closest('input, textarea, select, [role="textbox"]'))) return;
       const key = event.key.toLowerCase();
@@ -364,7 +637,7 @@ function App() {
     }
     window.addEventListener('keydown', shortcuts);
     return () => window.removeEventListener('keydown', shortcuts);
-  }, [choose, generate, exportGlb, frameModel]);
+  }, [choose, generate, exportGlb, frameModel, previewRemoval, repair, refinement]);
 
   const busy = Boolean(stage);
   const inputLocked = busy || importing;
@@ -430,6 +703,8 @@ function App() {
             <small>PNG, JPEG, WebP</small>
           </button>}
           <p className="model-engine">Hunyuan3D Mini Turbo, runs on your GPU</p>
+          <label className="refine-generation"><input type="checkbox" checked={refineTexture} disabled={busy}
+            onChange={e => setRefineTexture(e.target.checked)}/> Refine texture after generation</label>
           <button type="button" className={'full-width' + (modelPreferred ? '' : ' primary')}
             disabled={!canGenerate || exporting} onClick={generate}>{busy && !editing ? 'Generating…' : 'Generate'}</button>
           {!reference && <p className="field-hint">Add an image to generate</p>}
@@ -472,7 +747,7 @@ function App() {
           </div>
         </div>
         <div className="viewport-stage">
-          <Viewport model={model} shading={shading} wireframe={wireframe} frameRequest={frameRequest} onStats={setStats} onError={setViewError}/>
+          <Viewport model={model} shading={shading} wireframe={wireframe} defects={overlay} frameRequest={frameRequest} onStats={setStats} onError={setViewError}/>
           {viewportMessage && <p className={'viewport-message' + (viewError ? ' viewport-error' : '')}>{viewportMessage}</p>}
           {stats && <p className="viewport-hint">Drag to orbit · Scroll to zoom</p>}
         </div>
@@ -491,13 +766,22 @@ function App() {
           </dl> : <p className="field-hint">No model selected.</p>}
           <button type="button" className={'full-width export' + (modelPreferred ? ' primary' : '')}
             disabled={!canExport} onClick={exportGlb}><ArrowDownToLine size={15} aria-hidden="true"/> Export GLB</button>
-          {stats && <section className="edit-reference">
-            <h2>Mesh cleanup</h2>
-            <p className="field-hint">Save a copy with just the largest connected part.</p>
-            <button type="button" className="full-width export" onClick={cleanModel} disabled={cleaning || busy}>
-              {cleaning ? 'Cleaning mesh…' : 'Keep largest component'}
-            </button>
-          </section>}
+          {selected && stats && <MeshChecks key={selected.id} asset={selected} busy={cleaning || busy} preview={setPreviewRemoval}
+            overlay={overlay} setOverlay={setOverlay} repair={setRepair} reference={generationReference} refine={setRefinement}/>}
+          {selected && model && refinement && <RefinementPreview asset={selected} original={model} request={refinement}
+            cancel={() => setRefinement(null)} onSaved={asset => {
+              setHistory(list => [asset, ...list]);
+              select(asset);
+              setNotice('Refined copy saved');
+            }}/>}
+          {selected && model && repair && <RepairPreview asset={selected} original={model} request={repair} cancel={() => setRepair(null)}
+            onSaved={asset => {
+              setHistory(list => [asset, ...list]);
+              select(asset);
+              setNotice('Repaired copy saved');
+            }}/>}
+          {selected && previewRemoval !== null && <CleanupPreview asset={selected} removed={previewRemoval}
+            saving={cleaning} cancel={() => setPreviewRemoval(null)} saveCopy={cleanModel}/>}
         </div>
       </aside>
     </main>

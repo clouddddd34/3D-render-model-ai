@@ -1,0 +1,12 @@
+[package]
+name = "skeuos"
+version = "0.1.0"
+edition = "2024"
+license-file = "../LICENSE"
+description = "CPU mesh inspection, repair and texture refinement for Creator3D Studio"
+publish = false
+
+[dependencies]
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

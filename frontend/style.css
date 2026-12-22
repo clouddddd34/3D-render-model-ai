@@ -155,6 +155,8 @@ strong { font-weight: 600; }
   font: inherit;
 }
 .model-engine { margin: 12px 0 8px; }
+.refine-generation { font-size: 12px; display: flex; gap: 6px; align-items: center; margin-bottom: 10px; }
+.refine-generation input { margin: 0; accent-color: var(--accent); }
 .full-width { width: 100%; }
 .field-hint, .filename, .model-engine, .generation-stage, .library-empty {
   color: var(--secondary);
@@ -218,6 +220,40 @@ strong { font-weight: 600; }
 }
 .model-info > div:first-child { padding-top: 0; }
 .model-info dt { color: var(--secondary); font-size: 12px; }
+.mesh-checks { margin: 8px 0; }
+.mesh-checks > div { grid-template-columns: minmax(0, 1fr) auto; padding: 4px 0; }
+.cleanup-preview {
+  width: min(600px, 90vw);
+  padding: 16px;
+  background: var(--panel);
+  color: var(--foreground);
+  border: 1px solid var(--divider);
+  border-radius: 8px;
+}
+.cleanup-preview::backdrop { background: rgba(0, 0, 0, .6); }
+.cleanup-preview .viewport-stage { height: min(48vh, 440px); margin: 12px 0; }
+.cleanup-preview footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.repair-options { margin: 10px 0; padding-bottom: 10px; border-bottom: 1px solid var(--divider); }
+.repair-options label, .repair-controls label, .edit-reference label:has(input[type="checkbox"]) {
+  display: flex; align-items: center; gap: 6px; font-size: 12px;
+}
+.repair-options input, .repair-controls input, .edit-reference input[type="checkbox"] { margin: 0; accent-color: var(--accent); }
+.edge-key { display: flex; gap: 8px; flex-wrap: wrap; font-size: 12px; margin: 6px 0; }
+.edge-key:empty { display: none; }
+.edge-key span { color: #ffc14b; }
+.edge-key .multiple { color: #ff6599; }
+.edge-key .winding { color: #42dcff; }
+.repair-preview { width: min(720px, 94vw); max-height: 96vh; }
+.repair-preview .viewport-stage { height: clamp(170px, 100vh - 266px, 480px); }
+.repair-preview .edge-key { position: absolute; bottom: 4px; left: 10px; padding: 4px 8px; background: #161616dc; border-radius: 4px; pointer-events: none; }
+.repair-controls { display: flex; gap: 8px; align-items: center; }
+.repair-controls h2 { margin-right: auto; }
+.repair-preview table { width: 100%; text-align: right; font-variant-numeric: tabular-nums; font-size: 12px; border-collapse: collapse; }
+.repair-preview th:first-child { text-align: left; }
+.repair-preview th, .repair-preview td { padding: 4px 0; }
+.repair-preview thead th { color: var(--secondary); border-bottom: 1px solid var(--divider); }
+.repair-preview [role="alert"] { color: var(--error); }
+.repair-preview .part-change { margin-top: 6px; color: #ffc14b; font-size: 12px; }
 .model-info dd { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .export { display: inline-flex; align-items: center; justify-content: center; gap: 8px; margin-top: 12px; }
 

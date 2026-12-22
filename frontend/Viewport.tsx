@@ -6,7 +6,8 @@ import { addLighting, disposeModel, studioColors } from './scene';
 
 export type Shading = 'Material' | 'Clay';
 export interface MeshStats { vertices: number; triangles: number }
-interface DisplayOptions { shading: Shading; wireframe: boolean }
+export interface Defects { open: number[][]; multiple: number[][]; winding: number[][]; truncated: boolean }
+interface DisplayOptions { shading: Shading; wireframe: boolean; defects?: Defects }
 
 function drawAxes(canvas: HTMLCanvasElement, camera: T.Camera) {
   const ctx = canvas.getContext('2d');
@@ -38,7 +39,9 @@ function drawAxes(canvas: HTMLCanvasElement, camera: T.Camera) {
   }
 }
 
-export function Viewport({ model, shading, wireframe, frameRequest, onStats, onError }: {
+export function Viewport({ model, shading, wireframe, frameRequest, onStats, onError, defects, preserveView }: {
+  defects?: Defects;
+  preserveView?: boolean;
   model: ArrayBuffer | null;
   shading: Shading;
   wireframe: boolean;
@@ -48,9 +51,10 @@ export function Viewport({ model, shading, wireframe, frameRequest, onStats, onE
 }) {
   const host = useRef<HTMLDivElement>(null);
   const axes = useRef<HTMLCanvasElement>(null);
+  const orbit = useRef<{position: T.Vector3; target: T.Vector3} | null>(null);
   const actions = useRef<{ style: (options: DisplayOptions) => void; frame: () => void } | null>(null);
   const display = useRef<DisplayOptions>({ shading, wireframe });
-  display.current = { shading, wireframe };
+  display.current = { shading, wireframe, defects };
 
   useEffect(() => {
     const element = host.current!;
@@ -84,8 +88,47 @@ export function Viewport({ model, shading, wireframe, frameRequest, onStats, onE
     let bounds: T.Sphere | undefined;
     let disposed = false;
     let needsRender = true;
+    let shown: Defects | undefined;
+    const markers: (T.LineSegments | T.Points)[] = [];
+
+    function clearMarkers() {
+      for (const marker of markers) {
+        marker.removeFromParent();
+        marker.geometry.dispose();
+        (marker.material as T.Material).dispose();
+      }
+      markers.length = 0;
+    }
+
+    function markEdges(data?: Defects) {
+      if (!originals.size || data === shown) return;
+      shown = data;
+      clearMarkers();
+      if (!data) return;
+      for (const mesh of originals.keys()) {
+        const positions = mesh.geometry.getAttribute('position');
+        for (const [edges, color] of [[data.open, 0xffc14b], [data.multiple, 0xff4283], [data.winding, 0x42dcff]] as const) {
+          if (!edges.length) continue;
+          const xyz: number[] = [];
+          for (const [a,b] of edges) {
+            if (a >= positions.count || b >= positions.count) continue;
+            for (const i of [a,b]) xyz.push(positions.getX(i), positions.getY(i), positions.getZ(i));
+          }
+          const flags = { color, depthTest: false, depthWrite: false, toneMapped: false };
+          const coords = new T.Float32BufferAttribute(xyz, 3);
+          const lines = new T.LineSegments(new T.BufferGeometry().setAttribute('position', coords), new T.LineBasicMaterial(flags));
+          const dots = new T.Points(new T.BufferGeometry().setAttribute('position', coords.clone()),
+            new T.PointsMaterial({ ...flags, size: 5, sizeAttenuation: false }));
+          lines.renderOrder = 10;
+          dots.renderOrder = 11;
+          mesh.add(lines, dots);
+          markers.push(lines, dots);
+        }
+      }
+    }
 
     function style(options: DisplayOptions) {
+      markEdges(options.defects);
       for (const [mesh, original] of originals) {
         mesh.material = options.wireframe ? wire : options.shading === 'Clay' ? clay : original;
       }
@@ -137,7 +180,11 @@ export function Viewport({ model, shading, wireframe, frameRequest, onStats, onE
         if (node instanceof T.Mesh) originals.set(node, node.material);
       });
       style(display.current);
-      frame();
+      if (preserveView && orbit.current) {
+        camera.position.copy(orbit.current.position);
+        controls.target.copy(orbit.current.target);
+        controls.update();
+      } else frame();
       onStats(stats);
     }
 
@@ -179,6 +226,8 @@ export function Viewport({ model, shading, wireframe, frameRequest, onStats, onE
       actions.current = null;
       observer.disconnect();
       renderer.setAnimationLoop(null);
+      if (preserveView && content) orbit.current = { position: camera.position.clone(), target: controls.target.clone() };
+      clearMarkers();
       controls.dispose();
       if (content) {
         for (const [mesh, original] of originals) mesh.material = original;
@@ -191,9 +240,9 @@ export function Viewport({ model, shading, wireframe, frameRequest, onStats, onE
       renderer.forceContextLoss();
       renderer.domElement.remove();
     };
-  }, [model, onStats, onError]);
+  }, [model, onStats, onError, preserveView]);
 
-  useEffect(() => { actions.current?.style({ shading, wireframe }); }, [shading, wireframe]);
+  useEffect(() => { actions.current?.style({ shading, wireframe, defects }); }, [shading, wireframe, defects]);
   useEffect(() => { actions.current?.frame(); }, [frameRequest]);
   return <>
     <div className="viewport-canvas" ref={host} aria-label="Interactive 3D viewport"/>

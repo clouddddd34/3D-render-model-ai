@@ -8,8 +8,13 @@ Build an original Windows desktop studio that turns a reference image into a tex
 
 Longevity is the priority. Keep the generation pipeline behind a small Rust interface that accepts an image and generation settings and returns a textured GLB. This gives us room to replace the model or inference runtime while preserving the application and existing projects.
 
+## First priority — Skeuos
+
+Build **Skeuos**, our Rust geometry engine, as the shared quality layer for Studio outputs. Prioritize checks and reversible improvements to generated and cleaned assets before new modeling tools, AI commands or additional generators. Preserve existing files, textures and intentional separate parts. Track progress in the [Skeuos build plan](geometry/BUILD_PLAN.md).
+
 ## Current status
 
+- **Skeuos Phase 3** adds automatic texture refinement and optional surface smoothing to the inspection and repair tools. See the [measured results](geometry/PHASE3.md) and [roadmap](ROADMAP.md). The Studio milestones below track the earlier application rollout separately.
 - The machine's NVIDIA GeForce RTX 4050 Laptop GPU was detected with 6,141 MiB of VRAM. Windows is the first platform.
 - REA 7.2.0 and its skill were installed locally and registered with Codex. The MCP server answered a tool-list request, and REA was visible in Codex after restart. Use it as an optional development tool for observing workflows when needed.
 - Tripo's publicly documented image-to-3D workflow was reviewed. No Tripo API was connected.
@@ -31,9 +36,17 @@ Run `.\setup.ps1 -ImageEditor` once and reopen Studio. This fetches about 2.1 GB
 
 On the RTX 4050, the bronze example took about 20 seconds including CLI startup, with a 2,237 MiB peak sampled by `nvidia-smi`. The model can change unintended features. For example, the request “Make the blue roof red” recolored the walls of the sample cottage. Review the preview before generating. [InstructPix2Pix checkpoint](https://huggingface.co/timbrooks/instruct-pix2pix/tree/31519b5cb02a7fd89b906d88731cd4d6a7bbf88d)
 
+### Skeuos Phase 3 visual refinement
+
+Launch Studio with `.\studio.ps1` from the repository root. Texture refinement is enabled by default for new generations. Disable **Refine texture after generation** for the previous worker output. For existing models, choose **Preview refinement** in Model information. Load the matching front view and select **Use loaded reference** to recover more source detail. Surface smoothing is optional. Compare Before and After, then save a separate copy. See the [research, tests and limits](geometry/PHASE3.md).
+
+### Skeuos Phase 2 mesh repair
+
+Select a model in Studio. In Skeuos mesh checks, highlight edges and choose either or both repair options. Preview repair compares the original and candidate at the same viewing angle. Save repaired copy from After or cancel to discard it. The developer build uses the existing CUDA worker and library. The installed Studio is unchanged.
+
 ### Clean up detached geometry
 
-Select a generated model and click **Keep largest component** in the model panel. Studio saves and selects a new library asset containing the component with the most triangles. The operation keeps the original model and the embedded texture. Use it on models where detached parts are unwanted.
+Select a model and scroll to **Skeuos mesh checks**. For supported disconnected meshes, choose **Preview cleanup** and inspect the largest component in 3D. Cancel to keep everything as-is or click **Save copy** to add the result to the library. The original stays available. This operation can remove intentional details and does not repair defects in the largest part.
 
 The studio runs the existing Rust generator as a child process, with one GPU job at a time. The app stores each finished GLB and its metadata under `%LOCALAPPDATA%\com.creator3d.studio\models`. Windows WebView2 renders the embedded React and Three.js interface in the installed app.
 
@@ -77,9 +90,10 @@ Both GLBs passed the Khronos glTF Validator with zero errors and warnings. Three
 
 ## Roadmap after the first milestone
 
-1. **Desktop studio.** Implemented image import, job progress, a 3D viewport, a persistent asset library, and GLB export.
-2. **Mesh and texture tools.** Keep-largest-component cleanup works on Studio GLBs. Evaluate polygon reduction, retopology, repair, UV editing, retexturing, OBJ and STL export, and multi-view generation.
-3. **Additional AI features.** Evaluate text-to-3D, segmentation, rigging, animation, and support for additional local models.
+1. **Skeuos output quality.** Phase 3 retains Phase 2 repair and adds CPU texture projection and optional smoothing. Next investigate additional views for unseen surfaces, texture seams and residual geometry defects.
+2. **Skeuos editing.** Add dimensioned parts, editable assemblies and reversible mesh tools using the same checks.
+3. **Generation and textures.** Evaluate multi-view generation, retexturing and additional export formats.
+4. **Additional AI features.** Introduce validated local modeling commands after manual edits are reliable. Evaluate segmentation, rigging, animation, and support for additional local models.
 
 ## Progress log
 
@@ -92,3 +106,7 @@ Both GLBs passed the Khronos glTF Validator with zero errors and warnings. Three
 | 2026-12-21 | Verified local prompt editing, original and edited reference selection, and generation of a 51,918-triangle GLB from the edited reference. Added Phase 3 component cleanup and removed 1,840 detached triangles from the cottage while preserving its embedded texture. | Evaluate topology reduction and texture improvements. |
 | 2026-12-21 | Fixed the Windows release policy that blocked the viewport and library from loading embedded GLB textures. Tested a single-view character crop in 21.14 seconds. The front colors and silhouette carry through, while the side and rear still show projection artifacts. | Improve single-view character detail and add multi-view conditioning. |
 | 2026-12-21 | Fixed uniform background removal for screenshots with a thin, contrasting border. Regenerated the cropped character in 19.80 seconds. The GLB passed validation and the front no longer shows the wide background bands. | Improve projection and use additional views for side and rear detail. |
+| 2026-12-23 | Prioritized Skeuos. Four tests passed with cargo +stable-gnu test --locked --offline --manifest-path geometry/Cargo.toml. The inspect CLI found no zero-area triangles in six output GLBs and the sample collar. npm.cmd run build passed. Tauri cargo +stable-gnu check passed with externalBin disabled only for the check because the generator is packaged for MSVC. | Verify the packaged save flow on MSVC and add seam-aware topology checks. |
+| 2026-12-23 | Skeuos topology, texture checks and reversible cleanup preview are in the desktop preview. Ten engine tests and one Tauri save test passed on stable-gnu. Native WebView2 showed legacy asset reports and cancel left the library count unchanged. A separate frontend harness tested save with simulated IPC. The real cottage CLI copy retained all 81,184 surviving triangles with unchanged vertex records and the same 367,826 PNG bytes. | Highlight problem edges and compare diagnostics. The preview uses the existing MSVC generator. Test new generation and the full installer separately. |
+| 2026-12-23 | Skeuos Phase 2 passed 16 geometry tests and two Studio tests on stable-gnu. Built the frontend and custom-protocol Windows preview with the existing MSVC worker copied alongside. Native WebView2 verified both individual repairs, combined comparison and cancel. A temporary library verified saving a separate byte-identical preview. Character open edges fell from 12 to 0 and non-manifold edges from 3 to 0. Original corner UVs, normals and PNG bytes match. | Test more generated assets and investigate remaining edge cases. Fresh generation and the installer were not tested in this phase. |
+| 2026-12-23 | Phase 3 CPU texture refinement and optional surface smoothing passed 18 geometry tests, two backend tests and a Windows test in a separate library. The 17,390-triangle repaired character retained one part and zero flagged edges. See geometry/PHASE3.md for research, timings and test details. | Investigate multi-view references for back and side detail. |

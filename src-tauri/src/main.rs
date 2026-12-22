@@ -1,7 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod mesh;
-
 use serde::{Deserialize, Serialize};
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -28,6 +26,8 @@ struct Asset {
     name: String,
     created_at: u64,
     bytes: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    skeuos: Option<skeuos::MeshReport>,
 }
 
 #[derive(Clone, Serialize)]
@@ -90,7 +90,10 @@ fn input_path(path: &str) -> StudioResult<&Path> {
 
 #[tauri::command]
 fn read_reference(path: String) -> StudioResult<Response> {
-    let path = input_path(&path)?;
+    read_image_bytes(input_path(&path)?).map(Response::new)
+}
+
+fn read_image_bytes(path: &Path) -> StudioResult<Vec<u8>> {
     let file = fs::File::open(path).map_err(message)?;
     let mut bytes = Vec::new();
     file.take(32 * 1024 * 1024 + 1)
@@ -99,7 +102,7 @@ fn read_reference(path: String) -> StudioResult<Response> {
     if bytes.len() > 32 * 1024 * 1024 {
         return Err("Choose an image under 32 MB.".into());
     }
-    Ok(Response::new(bytes))
+    Ok(bytes)
 }
 
 #[tauri::command]
@@ -224,6 +227,7 @@ fn run_generator(
     app: &AppHandle,
     source: String,
     channel: Channel<Progress>,
+    refine_texture: bool,
 ) -> StudioResult<Asset> {
     let source = input_path(&source)?;
     let engine = engine_dir()?;
@@ -241,6 +245,23 @@ fn run_generator(
             .env("CREATOR3D_WEIGHTS", weights),
         &channel,
     )?;
+    if refine_texture {
+        let _ = channel.send(Progress {
+            label: "Skeuos · Refining texture on CPU".into(),
+            percent: 97,
+        });
+        let model = fs::read(&output).map_err(message)?;
+        // An optional texture pass must never discard successful inference.
+        if let Ok(reference) = read_image_bytes(source) {
+            let options = skeuos::RefineOptions {
+                texture: true,
+                surface: false,
+            };
+            if let Ok(refined) = skeuos::refine_glb(&model, options, Some(&reference)) {
+                fs::write(&output, refined).map_err(message)?;
+            }
+        }
+    }
     commit_asset(
         job,
         &dir,
@@ -253,6 +274,9 @@ fn run_generator(
 }
 
 fn commit_asset(job: tempfile::TempDir, dir: &Path, name: String) -> StudioResult<Asset> {
+    let model = fs::read(job.path().join("model.glb")).map_err(message)?;
+    let report =
+        skeuos::inspect_glb(&model).map_err(|e| format!("Skeuos mesh check failed: {e}"))?;
     let asset = Asset {
         id: Uuid::new_v4(),
         name,
@@ -260,9 +284,8 @@ fn commit_asset(job: tempfile::TempDir, dir: &Path, name: String) -> StudioResul
             .duration_since(UNIX_EPOCH)
             .map_err(message)?
             .as_millis() as u64,
-        bytes: fs::metadata(job.path().join("model.glb"))
-            .map_err(message)?
-            .len(),
+        bytes: model.len() as u64,
+        skeuos: Some(report),
     };
     fs::write(
         job.path().join("asset.json"),
@@ -273,11 +296,133 @@ fn commit_asset(job: tempfile::TempDir, dir: &Path, name: String) -> StudioResul
     Ok(asset)
 }
 
+#[cfg(test)]
+mod asset_tests {
+    use super::*;
+
+    #[test]
+    fn bad_geometry_leaves_no_asset_and_valid_copy_preserves_bytes() {
+        let library = tempfile::tempdir().unwrap();
+        let dir = library.path();
+        let job = tempfile::tempdir_in(dir).unwrap();
+        fs::write(job.path().join("model.glb"), b"truncated").unwrap();
+        assert!(commit_asset(job, dir, "invalid".into()).is_err());
+        assert_eq!(fs::read_dir(dir).unwrap().count(), 0);
+
+        let job = tempfile::tempdir_in(dir).unwrap();
+        let bytes = skeuos::Mesh {
+            positions: vec![[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]],
+            triangles: vec![[0, 1, 2]],
+        }
+        .glb();
+        fs::write(job.path().join("model.glb"), &bytes).unwrap();
+        let asset = commit_asset(job, dir, "test".into()).unwrap();
+        let saved = dir.join(asset.id.to_string());
+        let metadata: Asset =
+            serde_json::from_slice(&fs::read(saved.join("asset.json")).unwrap()).unwrap();
+        assert_eq!(metadata.skeuos.unwrap().quality.unwrap().boundary_edges, 3);
+        assert_eq!(fs::read(saved.join("model.glb")).unwrap(), bytes);
+    }
+
+    #[test]
+    fn saves_preview_bytes_separately_without_touching_source() {
+        let library = tempfile::tempdir().unwrap();
+        let dir = library.path();
+        let job = tempfile::tempdir_in(dir).unwrap();
+        let bytes = skeuos::Mesh {
+            positions: vec![[0., 0., 0.], [1., 0., 0.], [0., 1., 0.], [0., 0., 40.]],
+            triangles: vec![[0, 1, 3], [1, 2, 3], [2, 0, 3]],
+        }
+        .glb();
+        fs::write(job.path().join("model.glb"), &bytes).unwrap();
+        let original = commit_asset(job, dir, "opening".into()).unwrap();
+        let src = dir.join(original.id.to_string());
+        let options = skeuos::RepairOptions {
+            fill_holes: true,
+            split_edges: false,
+        };
+        let preview = skeuos::repair_glb(&bytes, options).unwrap();
+        let copy = commit_repair(&src, dir, options).unwrap();
+        let dest = dir.join(copy.id.to_string());
+        assert_ne!(original.id, copy.id);
+        assert_eq!(fs::read(src.join("model.glb")).unwrap(), bytes);
+        assert_eq!(fs::read(dest.join("model.glb")).unwrap(), preview);
+        assert_eq!(copy.skeuos.unwrap().quality.unwrap().boundary_edges, 0);
+        assert!(commit_repair(&dest, dir, options).is_err());
+        assert_eq!(fs::read_dir(dir).unwrap().count(), 2);
+    }
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct CleanedModel {
     asset: Asset,
     removed_triangles: usize,
+}
+
+#[tauri::command]
+async fn inspect_model(app: AppHandle, id: String) -> StudioResult<skeuos::MeshReport> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let bytes = fs::read(asset_dir(&app, &id)?.join("model.glb")).map_err(message)?;
+        skeuos::inspect_glb(&bytes).map_err(message)
+    })
+    .await
+    .map_err(message)?
+}
+
+#[tauri::command]
+async fn preview_repair(
+    app: AppHandle,
+    id: String,
+    options: skeuos::RepairOptions,
+    report: Channel<skeuos::MeshReport>,
+) -> StudioResult<Response> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let bytes = fs::read(asset_dir(&app, &id)?.join("model.glb")).map_err(message)?;
+        let copy = skeuos::repair_glb(&bytes, options).map_err(message)?;
+        report
+            .send(skeuos::inspect_glb(&copy).map_err(message)?)
+            .map_err(message)?;
+        Ok(Response::new(copy))
+    })
+    .await
+    .map_err(message)?
+}
+
+#[tauri::command]
+async fn save_repair(
+    app: AppHandle,
+    id: String,
+    options: skeuos::RepairOptions,
+) -> StudioResult<Asset> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let source = asset_dir(&app, &id)?;
+        commit_repair(&source, &assets_dir(&app)?, options)
+    })
+    .await
+    .map_err(message)?
+}
+
+fn commit_repair(source: &Path, dir: &Path, options: skeuos::RepairOptions) -> StudioResult<Asset> {
+    let original: Asset =
+        serde_json::from_slice(&fs::read(source.join("asset.json")).map_err(message)?)
+            .map_err(message)?;
+    let bytes = fs::read(source.join("model.glb")).map_err(message)?;
+    let model = skeuos::repair_glb(&bytes, options).map_err(message)?;
+    let job = tempfile::tempdir_in(dir).map_err(message)?;
+    fs::write(job.path().join("model.glb"), model).map_err(message)?;
+    commit_asset(job, dir, format!("{} (repaired)", original.name))
+}
+
+#[tauri::command]
+async fn preview_cleanup(app: AppHandle, id: String) -> StudioResult<Response> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let bytes = fs::read(asset_dir(&app, &id)?.join("model.glb")).map_err(message)?;
+        let (model, _) = skeuos::keep_largest(&bytes).map_err(message)?;
+        Ok(Response::new(model))
+    })
+    .await
+    .map_err(message)?
 }
 
 #[tauri::command]
@@ -288,7 +433,7 @@ async fn clean_model(app: AppHandle, id: String) -> StudioResult<CleanedModel> {
             serde_json::from_reader(fs::File::open(source.join("asset.json")).map_err(message)?)
                 .map_err(message)?;
         let bytes = fs::read(source.join("model.glb")).map_err(message)?;
-        let (model, removed_triangles) = mesh::keep_largest(&bytes)?;
+        let (model, removed_triangles) = skeuos::keep_largest(&bytes).map_err(message)?;
         let dir = assets_dir(&app)?;
         let job = tempfile::tempdir_in(&dir).map_err(message)?;
         fs::write(job.path().join("model.glb"), model).map_err(message)?;
@@ -370,17 +515,103 @@ async fn edit_reference(
     .map_err(message)?
 }
 
+struct Refinement {
+    ticket: String,
+    name: String,
+    bytes: Vec<u8>,
+}
+type PreviewStore = Arc<Mutex<Option<Refinement>>>;
+
+#[tauri::command]
+async fn preview_refinement(
+    app: AppHandle,
+    id: String,
+    options: skeuos::RefineOptions,
+    reference: Option<String>,
+    ticket: String,
+    store: State<'_, PreviewStore>,
+) -> StudioResult<Response> {
+    let store = store.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = asset_dir(&app, &id)?;
+        let src: Asset =
+            serde_json::from_slice(&fs::read(dir.join("asset.json")).map_err(message)?)
+                .map_err(message)?;
+        let original = fs::read(dir.join("model.glb")).map_err(message)?;
+        let image = reference
+            .as_deref()
+            .map(|p| read_image_bytes(input_path(p)?))
+            .transpose()?;
+        let bytes = skeuos::refine_glb(&original, options, image.as_deref()).map_err(message)?;
+        let mut state = store.lock().map_err(message)?;
+        if state.as_ref().is_some_and(|item| item.ticket == ticket) {
+            *state = Some(Refinement {
+                ticket,
+                name: format!("{} (refined)", src.name),
+                bytes: bytes.clone(),
+            });
+        } else {
+            return Err("Preview cancelled.".into());
+        }
+        Ok(Response::new(bytes))
+    })
+    .await
+    .map_err(message)?
+}
+
+#[tauri::command]
+fn refinement_session(
+    ticket: String,
+    active: bool,
+    store: State<'_, PreviewStore>,
+) -> StudioResult<()> {
+    let mut state = store.lock().map_err(message)?;
+    if active {
+        *state = Some(Refinement {
+            ticket,
+            name: String::new(),
+            bytes: Vec::new(),
+        });
+    } else if state.as_ref().is_some_and(|item| item.ticket == ticket) {
+        *state = None;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn save_refinement(
+    app: AppHandle,
+    ticket: String,
+    store: State<'_, PreviewStore>,
+) -> StudioResult<Asset> {
+    let store = store.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let current = store
+            .lock()
+            .map_err(message)?
+            .take_if(|item| item.ticket == ticket && !item.bytes.is_empty())
+            .ok_or("Preview expired. Open a new preview.")?;
+        let dir = assets_dir(&app)?;
+        let job = tempfile::tempdir_in(&dir).map_err(message)?;
+        fs::write(job.path().join("model.glb"), current.bytes).map_err(message)?;
+        commit_asset(job, &dir, current.name)
+    })
+    .await
+    .map_err(message)?
+}
+
 #[tauri::command]
 async fn generate(
     app: AppHandle,
     source: String,
     progress: Channel<Progress>,
+    refine_texture: Option<bool>,
     busy: State<'_, Arc<Mutex<()>>>,
 ) -> StudioResult<Asset> {
     let busy = busy.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = lock_gpu(&busy)?;
-        run_generator(&app, source, progress)
+        run_generator(&app, source, progress, refine_texture.unwrap_or(false))
     })
     .await
     .map_err(message)?
@@ -390,6 +621,7 @@ fn main() {
     tauri::Builder::default()
         .manage(Arc::new(Mutex::new(())))
         .manage(Arc::new(ImageEditor::default()))
+        .manage(PreviewStore::default())
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             list_assets,
@@ -397,6 +629,13 @@ fn main() {
             image_editor_available,
             edit_reference,
             read_model,
+            inspect_model,
+            preview_repair,
+            save_repair,
+            preview_cleanup,
+            refinement_session,
+            preview_refinement,
+            save_refinement,
             clean_model,
             generate,
             export_model

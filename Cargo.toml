@@ -2,6 +2,8 @@
 name = "creator3d"
 version = "0.1.0"
 edition = "2024"
+license-file = "LICENSE"
+description = "Local image-to-3D inference and GLB export for Creator3D Studio"
 
 [dependencies]
 anyhow = "1"

@@ -1,0 +1,11 @@
+{
+  "segments": 96,
+  "sections_mm": [
+    {"height":0,"outer_radius":25,"inner_radius":8},
+    {"height":3,"outer_radius":25,"inner_radius":8},
+    {"height":4,"outer_radius":24,"inner_radius":8},
+    {"height":4,"outer_radius":14,"inner_radius":8},
+    {"height":14,"outer_radius":14,"inner_radius":8},
+    {"height":15,"outer_radius":13,"inner_radius":9}
+  ]
+}

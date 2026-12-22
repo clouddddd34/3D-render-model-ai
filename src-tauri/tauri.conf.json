@@ -5,5 +5,5 @@
   "identifier":"com.creator3d.studio",
   "build":{"beforeDevCommand":"npm run dev","beforeBuildCommand":"npm run build","devUrl":"http://127.0.0.1:1420","frontendDist":"../dist"},
   "app":{"windows":[{"title":"Creator3D Studio","width":1000,"height":500,"minWidth":820,"minHeight":480}],"security":{"csp":"default-src 'self'; connect-src 'self' ipc: http://ipc.localhost blob:; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:"}},
-  "bundle":{"active":true,"targets":["nsis"],"externalBin":["binaries/creator3d"],"icon":["icons/icon.ico"],"resources":{"../HUNYUAN-LICENSE.txt":"HUNYUAN-LICENSE.txt","../NOTICE.txt":"NOTICE.txt"},"windows":{"nsis":{"installerIcon":"icons/icon.ico","uninstallerIcon":"icons/icon.ico"}}}
+  "bundle":{"active":true,"targets":["nsis"],"externalBin":["binaries/creator3d"],"icon":["icons/icon.ico"],"resources":{"../LICENSE":"LICENSE","../HUNYUAN-LICENSE.txt":"HUNYUAN-LICENSE.txt","../NOTICE.txt":"NOTICE.txt"},"windows":{"nsis":{"installerIcon":"icons/icon.ico","uninstallerIcon":"icons/icon.ico"}}}
 }
