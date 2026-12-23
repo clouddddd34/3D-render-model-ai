@@ -14,6 +14,8 @@ Build **Skeuos**, our Rust geometry engine, as the shared quality layer for Stud
 
 ## Current status
 
+- **Phase 6 preview** adds CPU clay renders, click selection, region brushes, silhouette fitting, checked copies and two visual MCP tools. [Phase 6](geometry/PHASE6.md) records reproducible tests and remaining character work. The generator and model weights are unchanged.
+
 - **Phase 5** adds adaptive generation in the CUDA worker and mesh quality and seed controls in Studio. High is the Studio default. The CLI keeps the original 97³ resolution unless given a quality flag. See [verification and build notes](geometry/PHASE5.md).
 
 - **Skeuos Phase 4.1** combines front, rear and side references on one existing model. [Assistant tools](geometry/ASSISTANTS.md) offer optional, local mesh inspection and repair previews over MCP. See the [measured results](geometry/PHASE4.md) and [roadmap](ROADMAP.md). The Studio milestones below track the earlier application rollout separately.

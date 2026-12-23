@@ -6,7 +6,10 @@ mod cleanup;
 mod refine;
 mod repair;
 pub use cleanup::keep_largest;
-pub use refine::{RefineOptions, ViewAngle, refine_glb, refine_with_view, refine_with_views};
+pub use refine::{
+    Brush, Camera, Operation, RefineOptions, Review, ViewAngle, refine_glb, refine_with_view,
+    refine_with_views, review,
+};
 pub use repair::{RepairOptions, repair_glb};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

@@ -451,3 +451,42 @@ fn extra_view_rejects_missing_texture_duplicate_and_empty_inputs() {
     };
     assert!(refine_with_view(&original, surface, None, Some((Rear, &front))).is_err());
 }
+
+#[test]
+fn local_edit_keeps_uv_seams_texture_and_untouched_records() {
+    let original = box_glb();
+    let mut doc: Value = serde_json::from_slice(
+        &original[20..20 + u32::from_le_bytes(original[12..16].try_into().unwrap()) as usize],
+    )
+    .unwrap();
+    // Duplicate the top right front corner across a UV seam.
+    let mut data = original[original.len() - 408..].to_vec();
+    let mut duplicate = data[192..224].to_vec();
+    duplicate[24..28].copy_from_slice(&0.9f32.to_le_bytes());
+    data.splice(256..256, duplicate);
+    data[296..300].copy_from_slice(&8u32.to_le_bytes());
+    doc["buffers"][0]["byteLength"] = json!(data.len());
+    doc["bufferViews"][0]["byteLength"] = json!(288);
+    doc["bufferViews"][1]["byteOffset"] = json!(288);
+    doc["bufferViews"][2]["byteOffset"] = json!(432);
+    for i in 0..3 {
+        doc["accessors"][i]["count"] = json!(9);
+    }
+    let source = encode(&doc, &data);
+    let brush = skeuos::Brush {
+        camera: skeuos::Camera::Front,
+        x: 350,
+        y: 30,
+        radius: 5.,
+    };
+    let preview =
+        skeuos::review(&source, Some(brush), skeuos::Operation::Inflate, 0.5, &[]).unwrap();
+    assert_eq!((preview.selected, preview.moved), (1, 1));
+    let result = preview.candidate.unwrap();
+    let after = &result[result.len() - data.len()..];
+    assert_ne!(&after[192..204], &data[192..204]);
+    assert_eq!(&after[192..204], &after[256..268]);
+    assert_eq!(&after[..192], &data[..192]);
+    assert_eq!(&after[216..256], &data[216..256]);
+    assert_eq!(&after[280..], &data[280..]);
+}

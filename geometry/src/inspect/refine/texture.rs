@@ -14,7 +14,7 @@ pub(super) struct Projection {
     pub height: f32,
 }
 
-fn decode(bytes: &[u8]) -> Check<RgbaImage> {
+pub(super) fn decode(bytes: &[u8]) -> Check<RgbaImage> {
     let mut reader = ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .map_err(|_| "Unknown image")?;

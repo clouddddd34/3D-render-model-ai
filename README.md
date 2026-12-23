@@ -1,8 +1,25 @@
-# Creator3D Studio
+<p align="center">
+  <img src="docs/creator3d.png" width="136" alt="Creator3D Studio mascot">
+</p>
+<h1 align="center">Creator3D Studio</h1>
+<p align="center"><strong>Turn an image into a 3D model. Shape the details you care about.</strong></p>
+<p align="center">Windows desktop · Local generation · Rust geometry engine · GLB export</p>
+
+<p align="center">
+  <a href="geometry/PHASE6.md">Try the region editor</a> ·
+  <a href="ROADMAP.md">Roadmap</a> ·
+  <a href="geometry/ASSISTANTS.md">Connect an AI assistant</a>
+</p>
+
+| Original | Selected surface | Same selection from +X |
+| :---: | :---: | :---: |
+| ![Original clay vessel](docs/vessel.png) | ![Front selection](docs/selection.png) | ![Side selection](docs/profile.png) |
+
+*This fluted vessel was built procedurally with Skeuos. [Run the Rust demo](geometry/PHASE6.md#reproduce-the-gallery) to render these views and save an edited GLB on CPU.*
 
 Creator3D Studio turns a reference image into a textured 3D model on a Windows PC. **Skeuos** is the Rust engine that checks the mesh, previews repairs, and refines its surface and texture. After setup, the generation workflow runs locally without Python or a paid inference API.
 
-**Current milestone · Phase 5 — Adaptive mesh generation**
+**Phase 6 preview · Edit one region at a time**
 
 [Roadmap](ROADMAP.md) · [Quality benchmarks](geometry/PHASE5.md) · [Four-view results](geometry/PHASE4.md) · [AI tools](geometry/ASSISTANTS.md) · [Skeuos CLI](geometry/README.md) · [Project history](PROJECT_STATUS.md)
 
@@ -16,10 +33,17 @@ Give creators a way to keep working on a generated model without starting over. 
 | --- | --- |
 | Generate | Import a PNG, JPEG, or WebP. Generate a textured mesh locally with Hunyuan3D Mini Turbo and CUDA. Optionally edit the reference first. |
 | Inspect | Orbit and zoom in material, clay, or wireframe view. See connected parts, open edges, non-manifold edges, winding conflicts, and zero-area faces. |
+| Edit a region | Pick a surface in one of four clay views. Smooth noise, refine contours or fit reference outlines. Compare changes and save a separate copy. |
 | Repair | Highlight problem edges. Preview removing detached parts, filling eligible small holes, or separating pinched surfaces. |
 | Refine | Rebuild the texture from a matching reference or eligible embedded image. Smooth eligible regions independently and compare before and after. |
 | Add a view | Project matching rear and side images onto an existing model and check alignment from fixed camera angles. |
 | Keep and export | Save a revised copy to the local library and export a GLB. The original remains available. |
+
+### Try a local shape edit
+
+Open a model and click **Edit region · 4 views** under **Export GLB**. Pick a surface, adjust the radius and try **Smooth surface**. Compare **Before**, **Selection** and **After** at the same angle. Choose **Save edited copy** to keep your original.
+
+For a character sheet, use **Fit turnaround sheet** inside the region editor. It expects a front view, a left-facing profile and a rear view in one row. Use only one subject for initial generation. [See results and limits](geometry/PHASE6.md).
 
 ### Choose mesh quality
 
@@ -31,11 +55,11 @@ On the test character, High separated the thumb from the rest of the hand and im
 
 Select a textured model in the library. Under **Model information → Skeuos refinement**, use **Rear**, **Side +X** and **Side −X** to load up to three matching images. The front comes from the embedded texture or the loaded front reference. Choose **Preview refinement**, compare **Before** and **After** from several angles, then choose **Save refined copy** or **Cancel**.
 
-Generation still starts with one image. Extra images supply colors to an existing mesh. Leave smoothing off to preserve its shape. See the [test results and limits](geometry/PHASE4.md).
+Generation still starts with one image. In the texture panel, extra images supply colors to an existing mesh. In the region editor, outline fitting changes vertex positions. Leave smoothing off to preserve its shape. See the [test results and limits](geometry/PHASE4.md).
 
 ### Use Skeuos from an AI assistant
 
-The optional [local MCP tools](geometry/ASSISTANTS.md) let an assistant inspect a selected GLB, simulate repairs and design a dimensioned ring. They work independently of the generation model. No AI provider is configured by default.
+The optional [local MCP tools](geometry/ASSISTANTS.md) let an assistant inspect a selected GLB, see four clay renders, preview edits and repairs, and design a dimensioned ring. They work independently of the generation model. No AI provider is configured by default.
 
 ### What changed in Phase 3
 

@@ -2,7 +2,9 @@
 use super::{Analysis, Check, cleanup, math::*, read, view};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+mod region;
 mod texture;
+pub use region::{Brush, Camera, Operation, Review, review};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -351,6 +353,11 @@ pub fn refine_with_views(
         image
     };
     let result = cleanup::pack(doc, vertices, indices, texture, min, max)?;
+    validate(&src, result)
+}
+
+fn validate(src: &Analysis, result: Vec<u8>) -> Check<Vec<u8>> {
+    let q = src.report.quality.as_ref().unwrap();
     let after = super::inspect_glb(&result)?;
     let qa = after.quality.as_ref().unwrap();
     if qa.texture_issue.is_some()

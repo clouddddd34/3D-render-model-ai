@@ -334,6 +334,46 @@ mod asset_tests {
     use super::*;
 
     #[test]
+    fn region_ticket_commits_exactly_once_to_a_separate_asset() {
+        let library = tempfile::tempdir().unwrap();
+        let dir = library.path();
+        let part: skeuos::Part =
+            serde_json::from_str(include_str!("../../geometry/examples/collar.json")).unwrap();
+        let bytes = part.build().unwrap().glb();
+        let job = tempfile::tempdir_in(dir).unwrap();
+        fs::write(job.path().join("model.glb"), &bytes).unwrap();
+        let original = commit_asset(job, dir, "collar".into()).unwrap();
+        let brush = skeuos::Brush {
+            camera: skeuos::Camera::Front,
+            x: 192,
+            y: 192,
+            radius: 12.,
+        };
+        let candidate = skeuos::review(&bytes, Some(brush), skeuos::Operation::Inflate, 0.5, &[])
+            .unwrap()
+            .candidate
+            .unwrap();
+        let store = Arc::new(Mutex::new(Some(Refinement {
+            ticket: "active".into(),
+            name: "collar (region)".into(),
+            bytes: candidate.clone(),
+        })));
+        assert!(commit_preview(&store, "expired", dir).is_err());
+        let copy = commit_preview(&store, "active", dir).unwrap();
+        assert!(commit_preview(&store, "active", dir).is_err());
+        assert_ne!(original.id, copy.id);
+        assert_eq!(
+            fs::read(dir.join(original.id.to_string()).join("model.glb")).unwrap(),
+            bytes
+        );
+        assert_eq!(
+            fs::read(dir.join(copy.id.to_string()).join("model.glb")).unwrap(),
+            candidate
+        );
+        assert_eq!(fs::read_dir(dir).unwrap().count(), 2);
+    }
+
+    #[test]
     fn bad_geometry_leaves_no_asset_and_valid_copy_preserves_bytes() {
         let library = tempfile::tempdir().unwrap();
         let dir = library.path();
@@ -561,6 +601,72 @@ struct AdditionalView {
     path: String,
 }
 
+#[derive(Deserialize)]
+struct OutlineReference {
+    camera: skeuos::Camera,
+    path: String,
+}
+
+#[derive(Deserialize)]
+struct RegionRequest {
+    brush: Option<skeuos::Brush>,
+    operation: skeuos::Operation,
+    strength: f64,
+    references: Vec<OutlineReference>,
+}
+
+#[tauri::command]
+async fn review_region(
+    app: AppHandle,
+    id: String,
+    request: RegionRequest,
+    ticket: String,
+    store: State<'_, PreviewStore>,
+) -> StudioResult<skeuos::Review> {
+    let store = store.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = asset_dir(&app, &id)?;
+        let original = fs::read(dir.join("model.glb")).map_err(message)?;
+        if request.references.len() > 4 {
+            return Err("Too many reference images.".into());
+        }
+        let images = request
+            .references
+            .iter()
+            .map(|v| read_image_bytes(input_path(&v.path)?))
+            .collect::<StudioResult<Vec<_>>>()?;
+        let views: Vec<_> = request
+            .references
+            .iter()
+            .zip(&images)
+            .map(|(r, b)| (r.camera, b.as_slice()))
+            .collect();
+        let mut report = skeuos::review(
+            &original,
+            request.brush,
+            request.operation,
+            request.strength,
+            &views,
+        )
+        .map_err(message)?;
+        if let Some(bytes) = report.candidate.take() {
+            let src: Asset =
+                serde_json::from_slice(&fs::read(dir.join("asset.json")).map_err(message)?)
+                    .map_err(message)?;
+            let mut state = store.lock().map_err(message)?;
+            let session = state
+                .as_mut()
+                .filter(|s| s.ticket == ticket)
+                .ok_or("Preview cancelled.")?;
+            session.name = format!("{} (region)", src.name);
+            session.bytes = bytes;
+        }
+        Ok(report)
+    })
+    .await
+    .map_err(message)?
+}
+
 #[tauri::command]
 async fn preview_refinement(
     app: AppHandle,
@@ -631,6 +737,17 @@ fn refinement_session(
     Ok(())
 }
 
+fn commit_preview(store: &PreviewStore, ticket: &str, dir: &Path) -> StudioResult<Asset> {
+    let current = store
+        .lock()
+        .map_err(message)?
+        .take_if(|item| item.ticket == ticket && !item.bytes.is_empty())
+        .ok_or("Preview expired. Open a new preview.")?;
+    let job = tempfile::tempdir_in(dir).map_err(message)?;
+    fs::write(job.path().join("model.glb"), current.bytes).map_err(message)?;
+    commit_asset(job, dir, current.name)
+}
+
 #[tauri::command]
 async fn save_refinement(
     app: AppHandle,
@@ -639,15 +756,7 @@ async fn save_refinement(
 ) -> StudioResult<Asset> {
     let store = store.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let current = store
-            .lock()
-            .map_err(message)?
-            .take_if(|item| item.ticket == ticket && !item.bytes.is_empty())
-            .ok_or("Preview expired. Open a new preview.")?;
-        let dir = assets_dir(&app)?;
-        let job = tempfile::tempdir_in(&dir).map_err(message)?;
-        fs::write(job.path().join("model.glb"), current.bytes).map_err(message)?;
-        commit_asset(job, &dir, current.name)
+        commit_preview(&store, &ticket, &assets_dir(&app)?)
     })
     .await
     .map_err(message)?
@@ -697,6 +806,7 @@ fn main() {
             preview_cleanup,
             refinement_session,
             preview_refinement,
+            review_region,
             save_refinement,
             clean_model,
             generate,

@@ -8,7 +8,15 @@ use std::io::{self, BufRead, Read, Write};
 fn tools() -> Value {
     let flags = json!({"readOnlyHint":true,"openWorldHint":false});
     let mm = json!({"type":"number","minimum":0.02,"maximum":10000});
+    let brush = json!({"type":"object","additionalProperties":false,"required":["camera","x","y","radius"],
+        "properties":{"camera":{"enum":["front","positiveX","rear","negativeX"],"type":"string"},
+        "x":{"type":"integer","minimum":0,"maximum":383},"y":{"type":"integer","minimum":0,"maximum":383},
+        "radius":{"type":"number","minimum":1,"maximum":40,"description":"Surface distance as percent of model span"}}});
     json!({"tools":[
+        {"name":"review_views","description":"Render four 384px clay views (front, +X, rear, -X). Optional brush highlights the connected region in teal. Use pixels from top left. Coral marks smaller parts. Returns model images.",
+         "annotations":flags,"inputSchema":{"type":"object","properties":{"brush":brush},"additionalProperties":false}},
+        {"name":"preview_region","description":"Preview a local edit in four images without saving. Fit needs host-provided matching front or rear and side images. fitSheet uses only --front with a front, left-facing profile and rear sheet. Strength is a fraction.",
+         "annotations":flags,"inputSchema":{"type":"object","properties":{"brush":brush,"operation":{"type":"string","enum":["smooth","hair","define","inflate","fit","fitSheet"]},"strength":{"type":"number","minimum":0.01,"maximum":1}},"required":["brush","operation","strength"],"additionalProperties":false}},
         {"name":"inspect_mesh","description":"Check the selected GLB. Counts alone cannot certify printability.",
          "annotations":flags,"inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
         {"name":"preview_repair","description":"Compare original and candidate mesh diagnostics in memory. No copy is saved. Openings may be intentional.",
@@ -67,6 +75,55 @@ fn call(name: &str, args: Value, mesh: &[u8]) -> Result<Value, &'static str> {
     }
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Preview {
+    brush: skeuos::Brush,
+    operation: skeuos::Operation,
+    strength: f64,
+}
+
+fn visual(
+    name: &str,
+    args: Value,
+    mesh: &[u8],
+    images: &[(skeuos::Camera, Vec<u8>)],
+) -> Result<Value, &'static str> {
+    use skeuos::Operation;
+    if !args.is_object() {
+        return Err("Expected a tool argument object.");
+    }
+    let (brush, op, strength) = if name == "review_views" {
+        let brush = if args == json!({}) {
+            None
+        } else if args.as_object().unwrap().len() == 1 && args.get("brush").is_some() {
+            Some(serde_json::from_value(args["brush"].clone()).map_err(|_| "Invalid brush.")?)
+        } else {
+            return Err("Supply only an optional brush.");
+        };
+        (brush, Operation::Inspect, 1.)
+    } else {
+        let p: Preview =
+            serde_json::from_value(args).map_err(|_| "Supply a brush, operation and strength.")?;
+        if p.operation == Operation::Inspect {
+            return Err("Choose an edit operation.");
+        }
+        (Some(p.brush), p.operation, p.strength)
+    };
+    let refs: Vec<_> = images.iter().map(|(c, b)| (*c, b.as_slice())).collect();
+    let mut report = skeuos::review(mesh, brush, op, strength, &refs)?;
+    let frames = std::mem::take(&mut report.images);
+    let mut data = json!(report);
+    data.as_object_mut().unwrap().remove("images");
+    data["saved"] = false.into();
+    data["order"] = json!(["front", "positiveX", "rear", "negativeX"]);
+    let mut content = vec![json!({"type":"text","text":data.to_string()})];
+    for frame in frames {
+        content.push(json!({"type":"image","mimeType":"image/png","data":frame}));
+    }
+    Ok(json!({"content":content,"isError":false}))
+}
+
 #[derive(Default)]
 enum Session {
     #[default]
@@ -80,7 +137,12 @@ fn error(id: &Value, code: i32, message: &str) -> Value {
 }
 
 impl Session {
-    fn respond(&mut self, request: Value, mesh: &[u8]) -> Option<Value> {
+    fn respond(
+        &mut self,
+        request: Value,
+        mesh: &[u8],
+        images: &[(skeuos::Camera, Vec<u8>)],
+    ) -> Option<Value> {
         let id = &request["id"];
         if request["jsonrpc"] != "2.0" || !request["method"].is_string() {
             return Some(error(&Value::Null, -32600, "Invalid request"));
@@ -115,13 +177,26 @@ impl Session {
             "tools/list" => tools(),
             "tools/call" => {
                 let name = params["name"].as_str().unwrap_or_default();
-                if !matches!(name, "inspect_mesh" | "preview_repair" | "design_ring") {
+                if !matches!(
+                    name,
+                    "inspect_mesh"
+                        | "preview_repair"
+                        | "design_ring"
+                        | "review_views"
+                        | "preview_region"
+                ) {
                     return Some(error(id, -32602, "Unknown tool"));
                 }
                 let args = params
                     .get("arguments")
                     .cloned()
                     .unwrap_or_else(|| json!({}));
+                if matches!(name, "review_views" | "preview_region") {
+                    let result = visual(name, args, mesh, images).unwrap_or_else(
+                        |e| json!({"content":[{"type":"text","text":e}],"isError":true}),
+                    );
+                    return Some(json!({"jsonrpc":"2.0","id":id,"result":result}));
+                }
                 let (text, failed) = match call(name, args, mesh) {
                     Ok(result) => (result.to_string(), false),
                     Err(reason) => (reason.to_string(), true),
@@ -134,7 +209,10 @@ impl Session {
     }
 }
 
-pub fn serve(path: &std::ffi::OsStr) -> Result<(), Box<dyn std::error::Error>> {
+pub fn serve(
+    path: &std::ffi::OsStr,
+    flags: &[std::ffi::OsString],
+) -> Result<(), Box<dyn std::error::Error>> {
     let mut mesh = Vec::new();
     const LIMIT: u64 = 64 * 1024 * 1024;
     std::fs::File::open(path)?
@@ -144,6 +222,25 @@ pub fn serve(path: &std::ffi::OsStr) -> Result<(), Box<dyn std::error::Error>> {
         return Err("The selected GLB exceeds 64 MiB.".into());
     }
     summary(&mesh)?;
+    let mut images = vec![];
+    for pair in flags.chunks_exact(2) {
+        use skeuos::Camera;
+        let camera = match pair[0].to_str() {
+            Some("--front") => Camera::Front,
+            Some("--rear") => Camera::Rear,
+            Some("--positive-x") => Camera::PositiveX,
+            Some("--negative-x") => Camera::NegativeX,
+            _ => return Err("Unknown view option.".into()),
+        };
+        let mut data = Vec::new();
+        std::fs::File::open(&pair[1])?
+            .take(16 * 1024 * 1024 + 1)
+            .read_to_end(&mut data)?;
+        if data.len() > 16 * 1024 * 1024 || images.iter().any(|(c, _)| *c == camera) {
+            return Err("Use one image per camera, up to 16 MiB each.".into());
+        }
+        images.push((camera, data));
+    }
     let mut session = Session::New;
     let mut input = io::stdin().lock();
     let mut output = io::stdout().lock();
@@ -157,7 +254,7 @@ pub fn serve(path: &std::ffi::OsStr) -> Result<(), Box<dyn std::error::Error>> {
             return Err("MCP message exceeds 64 KiB.".into());
         }
         let reply = match serde_json::from_slice(&line) {
-            Ok(req) => session.respond(req, &mesh),
+            Ok(req) => session.respond(req, &mesh, &images),
             Err(_) => Some(error(&Value::Null, -32700, "Parse error")),
         };
         if let Some(msg) = reply {
@@ -193,25 +290,49 @@ mod tests {
     fn requires_handshake_and_ignores_notifications() {
         let mut s = Session::New;
         let list = json!({"jsonrpc":"2.0","id":4,"method":"tools/list"});
-        assert!(s.respond(list.clone(), &[]).unwrap().get("error").is_some());
+        assert!(
+            s.respond(list.clone(), &[], &[])
+                .unwrap()
+                .get("error")
+                .is_some()
+        );
         let init = json!({"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocolVersion":"2025-06-18"}});
         assert_eq!(
-            s.respond(init, &[]).unwrap()["result"]["protocolVersion"],
+            s.respond(init, &[], &[]).unwrap()["result"]["protocolVersion"],
             "2025-06-18"
         );
         assert!(
             s.respond(
                 json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
+                &[],
                 &[]
             )
             .is_none()
         );
         assert_eq!(
-            s.respond(list, &[]).unwrap()["result"]["tools"]
+            s.respond(list, &[], &[]).unwrap()["result"]["tools"]
                 .as_array()
                 .unwrap()
                 .len(),
-            3
+            5
         );
+    }
+}
+
+#[test]
+fn image_tools_restrict_inputs_and_return_only_previews() {
+    let part: Part = serde_json::from_str(include_str!("../examples/collar.json")).unwrap();
+    let mesh = part.build().unwrap().glb();
+    for name in ["review_views", "preview_region"] {
+        assert!(visual(name, json!({"path":"other.glb"}), &mesh, &[]).is_err());
+    }
+    let reply = visual("review_views", json!({}), &mesh, &[]).unwrap();
+    let body = reply["content"].as_array().unwrap();
+    assert_eq!(body.len(), 5);
+    let summary: Value = serde_json::from_str(body[0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(summary["saved"], false);
+    assert!(summary.get("candidate").is_none());
+    for image in &body[1..] {
+        assert_eq!(image["mimeType"], "image/png");
     }
 }

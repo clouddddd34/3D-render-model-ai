@@ -1,6 +1,9 @@
 mod inspect;
 mod matte;
-pub use inspect::{RefineOptions, ViewAngle, refine_glb, refine_with_view, refine_with_views};
+pub use inspect::{
+    Brush, Camera, Operation, RefineOptions, Review, ViewAngle, refine_glb, refine_with_view,
+    refine_with_views, review,
+};
 mod topology;
 pub use inspect::{
     Defects, Generation, MeshReport, Quality, RepairOptions, inspect_glb, keep_largest, repair_glb,

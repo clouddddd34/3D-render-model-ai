@@ -6,6 +6,8 @@ Skeuos offers an optional local Model Context Protocol (MCP) server over standar
 | --- | --- | --- |
 | `inspect_mesh` | Empty object | Triangle count, topology and texture diagnostics for the selected GLB |
 | `preview_repair` | Boolean `fillHoles` and `splitEdges` | Before and after diagnostics from an in-memory repair, or the reason the candidate was rejected |
+| `review_views` | Optional `brush` | Four 384 × 384 clay images, selection count, smaller part counts and the connected mask |
+| `preview_region` | `brush`, `operation`, `strength` | Four candidate images, movement and surface variation. Outline fitting also reports before and after error. |
 | `design_ring` | Numeric `outerDiameter`, `boreDiameter` and `height` in mm | A validated standalone ring recipe and geometry report |
 
 ## Try it with a local client
@@ -23,7 +25,27 @@ For the Windows development preview, the bundled `skeuos.exe` also works. The st
 
 A useful first prompt is “Inspect this mesh. If it has boundary edges, preview filling small holes and tell me what changed. Explain any remaining limits.” To try procedural modeling, ask for “a ring with a 50 mm outside diameter, 12 mm bore and 5 mm height.” To export the latter, save the returned `recipe` object as `ring.json` and run `skeuos ring.json ring.glb` with a new destination. The ring is a separate part.
 
-The server returns counts, diagnostic messages, camera names and part parameters. It omits vertex lists, image bytes, user file paths and the GLB itself. A cloud-backed client may send tool responses to its provider. Other tools enabled in that client have their own permissions. The snapshot is limited to 64 MiB and each protocol message to 64 KiB. Use supported, trusted GLBs. The repair tool retains the Studio layout restrictions.
+**Privacy.** The two visual tools return rendered PNG views of the selected mesh. A cloud-backed client may send those renders and measurements to its provider. Use a local client for private artwork. The server omits source photos, raw vertex lists, user file paths and the GLB. Other tools enabled in a client have their own permissions. Input limits are 64 MiB per GLB and 64 KiB per incoming protocol message. Image responses can be larger. Use supported, trusted GLBs. The repair tool retains the Studio layout restrictions.
+
+## Preview a region
+
+Call `review_views` with an empty object. The returned images are front, +X, rear and −X, in that order. Pick a visible pixel with origin at the top left, x increasing right and y increasing down. Supply a brush to the same tool to see the mask. Its radius is measured along the mesh as a percentage of the longest bounding-box dimension.
+
+For example, on the Phase 5 Ultra character, pass this to `preview_region` for a rear hair preview.
+
+~~~json
+{"brush":{"camera":"rear","x":192,"y":65,"radius":9},"operation":"hair","strength":0.8}
+~~~
+
+Operations are `smooth`, `hair`, `define`, `inflate`, `fit` and `fitSheet`. Camera names are `front`, `positiveX`, `rear`, and `negativeX`. Strength ranges from 0.01 to 1 and radius from 1 to 40. Each call starts with the original mesh.
+
+The host may supply reference images at startup. Use `--front turnaround.png` alone for `fitSheet`. For `fit`, combine a front or rear image and a side view. Other operations ignore the images. Each reference has a 16 MiB file limit for MCP. The assistant cannot supply a path or commit changes.
+
+~~~sh
+skeuos mcp selected.glb --front front.png --positive-x facing-left.png --rear rear.png
+~~~
+
+See [Phase 6](PHASE6.md) for fitting limits, measurement units and a reproducible example.
 
 ## Where AI fits
 

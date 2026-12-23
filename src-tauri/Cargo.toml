@@ -22,3 +22,7 @@ debug = 0
 
 [features]
 custom-protocol = ["tauri/custom-protocol"]
+
+# Keep the CPU rasterizer interactive in Windows development previews.
+[profile.dev.package.skeuos]
+opt-level = 2

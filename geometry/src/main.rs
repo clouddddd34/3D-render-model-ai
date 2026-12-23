@@ -4,10 +4,10 @@ use std::{env, fs, io::Write};
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args_os().collect();
     if args.get(1).is_some_and(|a| a == "mcp") {
-        if args.len() != 3 {
-            return Err("Usage: skeuos mcp selected.glb".into());
+        if args.len() < 3 || args.len() > 11 || args.len() % 2 == 0 {
+            return Err("Usage: skeuos mcp selected.glb [--front image] [--rear image] [--positive-x image] [--negative-x image]".into());
         }
-        return mcp::serve(&args[2]);
+        return mcp::serve(&args[2], &args[3..]);
     }
     if args.len() >= 4 && (args[1] == "refine" || args[1] == "texture") {
         let mut tail = &args[4..];

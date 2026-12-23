@@ -2,6 +2,10 @@
 
 Skeuos is the shared Rust geometry engine in Creator3D Studio. The crate and executable are named `skeuos`. The source stays in `geometry/`.
 
+## Phase 6 region editing
+
+[Inspect four angles, select a connected region and preview a local edit](PHASE6.md). The Studio dialog and [MCP tools](ASSISTANTS.md) share the Rust `review` function. For a self-contained demonstration, run `cargo run --release --locked --example region_demo -- target/region-demo` with a new output directory.
+
 ## Phase 4.1 four-view texturing
 
 From this directory, supply up to three additional angles after the optional front image. Substitute your own files. Use `texture` for unchanged geometry or `refine` to include smoothing.

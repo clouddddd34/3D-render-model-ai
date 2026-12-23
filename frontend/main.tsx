@@ -6,9 +6,10 @@ import { open, save } from '@tauri-apps/plugin-dialog';
 import { ArrowDownToLine, ChevronDown, Frame, Grid3X3, ImagePlus, X } from 'lucide-react';
 import { Viewport, type CameraAngle, type Defects, type MeshStats, type Shading } from './Viewport';
 import { useThumbnail } from './thumbnails';
+import { RegionEditor } from './RegionEditor';
 import './style.css';
 
-interface Asset {
+export interface Asset {
   id: string; name: string; createdAt: number; bytes: number;
   skeuos?: MeshReport;
 }
@@ -472,6 +473,7 @@ function App() {
   const [previewRemoval, setPreviewRemoval] = useState<number | null>(null);
   const [overlay, setOverlay] = useState<Defects>();
   const [repair, setRepair] = useState<RepairRequest | null>(null);
+  const [regionOpen, setRegionOpen] = useState(false);
   const [refinement, setRefinement] = useState<RefinementRequest | null>(null);
   const [refineTexture, setRefineTexture] = useState(true);
   const [quality, setQuality] = useState('high');
@@ -586,6 +588,7 @@ function App() {
     setOverlay(undefined);
     setRepair(null);
     setRefinement(null);
+    setRegionOpen(false);
     setStats(null);
     setViewError('');
     setSelected(asset);
@@ -706,7 +709,7 @@ function App() {
 
   useEffect(() => {
     function shortcuts(event: KeyboardEvent) {
-      if (refinement || repair || previewRemoval !== null || event.repeat || event.isComposing || event.altKey || event.metaKey) return;
+      if (regionOpen || refinement || repair || previewRemoval !== null || event.repeat || event.isComposing || event.altKey || event.metaKey) return;
       if (event.target instanceof HTMLElement && (event.target.isContentEditable ||
         event.target.closest('input, textarea, select, [role="textbox"]'))) return;
       const key = event.key.toLowerCase();
@@ -719,7 +722,7 @@ function App() {
     }
     window.addEventListener('keydown', shortcuts);
     return () => window.removeEventListener('keydown', shortcuts);
-  }, [choose, generate, exportGlb, frameModel, previewRemoval, repair, refinement]);
+  }, [choose, generate, exportGlb, frameModel, previewRemoval, repair, refinement, regionOpen]);
 
   const busy = Boolean(stage);
   const inputLocked = busy || importing;
@@ -866,6 +869,13 @@ function App() {
           </dl> : <p className="field-hint">No model selected.</p>}
           <button type="button" className={'full-width export' + (modelPreferred ? ' primary' : '')}
             disabled={!canExport} onClick={exportGlb}><ArrowDownToLine size={15} aria-hidden="true"/> Export GLB</button>
+          {selected && stats && <button className="full-width export" disabled={busy || cleaning} onClick={() => setRegionOpen(true)}>Edit region · 4 views</button>}
+          {selected && stats && regionOpen && <RegionEditor asset={selected} front={generationReference?.path} choose={pickImage}
+            close={() => setRegionOpen(false)} saved={asset => {
+              setHistory(list => [asset, ...list]);
+              select(asset);
+              setNotice('Edited copy saved');
+            }}/>}
           {selected && stats && <MeshChecks key={selected.id} asset={selected} busy={cleaning || busy} preview={setPreviewRemoval}
             overlay={overlay} setOverlay={setOverlay} repair={setRepair} reference={generationReference} refine={setRefinement} pickView={pickImage}/>}
           {selected && model && refinement && <RefinementPreview asset={selected} original={model} request={refinement}
