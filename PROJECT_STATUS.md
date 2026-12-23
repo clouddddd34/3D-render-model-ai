@@ -14,6 +14,8 @@ Build **Skeuos**, our Rust geometry engine, as the shared quality layer for Stud
 
 ## Current status
 
+- **Phase 9.3d** adds [gaze and timed speech](geometry/PHASE9.md#phase-93d--gaze-and-speech) in Skeuos and Studio. The single-primitive GLB contains 15 body joints, 15 facial targets, 16 teeth, a tongue and a silent clip. The [CPU gallery](geometry/PHASE9.md#run-the-character-gallery) builds Ember and Tide from source. Three.js reopened both and the local Ultra export. The full local run passed 80 geometry tests and 10 Studio tests. Audio analysis, independent profile fitting and wider generated-character coverage remain open.
+
 - **Phase 9.3c** adds [expression rigs](geometry/PHASE9.md#phase-93c--preview-expressions) to Skeuos and Studio. Independent blinks, brow raise, smile and jaw opening work alongside the body rig. Ultra passed front-view closure, motion and Three.js pose checks. Broader character validation remains open.
 - **Phase 9.3b** adds [neutral face sculpting](geometry/PHASE9.md#phase-93b--sculpt-a-neutral-face) to Skeuos and Studio. The default Ultra sculpt adds 9,537 vertices while retaining the source texture and original UVs. The sculpted copy passed the head, elbow and knee pose checks after rigging. Depth is estimated from front guides.
 - **Phase 9.3a** adds [facial alignment in Skeuos and Studio](geometry/PHASE9.md#phase-93a--align-facial-features). Studio saved an editable seven-anchor recipe and the CLI reproduced its projection and mesh contacts. The Ultra sample measured 1.30 reference pixels RMS on fitted anchors and a 6.66-pixel offset on the independent nose check.

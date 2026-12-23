@@ -101,7 +101,7 @@ The [glTF morph-target tutorial](https://github.khronos.org/glTF-Tutorials/gltfT
 | Motion and export | Verify both eyes can close without moving the irises, the closed mouth has no gap and no teeth cross the lips. Compare posed positions before and after GLB export. Re-run the Phase 9.2 limb checks. |
 | Generalization | Test an independent stylized character, a face with bangs or glasses, a deliberately asymmetric face, a tiny full-body reference and a profile-only input. Record rejected cases. Three resolutions of one character count as one character. |
 
-**First engineering milestone.** The eye-and-mouth alignment preview supports seven anchors and four independent check points on the Ultra regression case. The check points sample individual features. Dense contour evaluation remains open. Defer automatic anatomy, speech and expression presets until the neutral geometry passes inspection.
+**Current evidence.** The eye-and-mouth alignment preview supports seven anchors and four independent check points on the Ultra regression case. The [9.3d gallery and checks](PHASE9.md#character-checks) extend the coverage to two procedural characters. The [articulation code](src/inspect/refine/region/face/sculpt/expression/articulation.rs) adds a bounded gaze deformation, two eight-tooth arches, a tongue and seven timed mouth poses. The tests measure panel visibility and sample triangle crossings. Dense contour evaluation, audio alignment and independent profile validation remain open.
 
 ## Reproduce the benchmark
 

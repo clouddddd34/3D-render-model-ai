@@ -8,6 +8,8 @@ Research snapshot • 23 December 2026 • Windows desktop • Independent Rust 
 
 ## Phase 9 implementation and acceptance
 
+[Phase 9.3d](PHASE9.md#phase-93d--gaze-and-speech) adds linked or independent gaze, teeth, tongue and timed mouth poses. Run the [CPU gallery and Three.js checks](PHASE9.md#run-the-character-gallery) on Ember and Tide. The Ultra fixture additionally checks body deformation and measures eye, lining and oral visibility in a fixed front crop.
+
 The [facial detail study](FACIAL_DETAIL.md) covers the Phase 9.3 benchmark, prior work and proposed acceptance checks. [Phase 9.3a](PHASE9.md#phase-93a--align-facial-features) maps visible facial points to the unskinned mesh and measures independent check points in reference pixels. [Phase 9.3b](PHASE9.md#phase-93b--sculpt-a-neutral-face) adds a neutral sculpt with optional local subdivision and three-angle comparisons. [Phase 9.3c](PHASE9.md#phase-93c--preview-expressions) adds independent blinks, raised brows, a smile and jaw opening. Verify closure and combined motion in the exported rig.
 
 The [rigging preview](PHASE9.md) supports manual joints and automatic A-pose fitting. Studio previews joint motion before saving. The benchmark measures elbow and knee distortion at three resolutions of one character. Next, test different characters and proportions, assess joint folds, and evaluate hand and face topology against landmarks.

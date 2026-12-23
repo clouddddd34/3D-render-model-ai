@@ -1,15 +1,47 @@
 <p align="center">
-  <img src="docs/creator3d.png" width="136" alt="Creator3D Studio mascot">
+  <img src="docs/creator3d.png" width="82" alt="Creator3D Studio mascot">
 </p>
 <h1 align="center">Creator3D Studio</h1>
-<p align="center"><strong>Build 3D models from instructions or images. Edit the result in place and keep the original.</strong></p>
-<p align="center">Windows desktop · Local generation · Rust geometry engine · GLB export</p>
+<p align="center"><strong>Build from an image or a script. Sculpt a face, pose a character and export an animated GLB.</strong></p>
+<p align="center">Windows desktop · Local image generation · Skeuos geometry engine in Rust</p>
 
 <p align="center">
-  <a href="geometry/PHASE7.md">Try scripted modeling</a> ·
-  <a href="ROADMAP.md">Roadmap</a> ·
-  <a href="geometry/ASSISTANTS.md">Connect an AI assistant</a>
+  <a href="#run-studio-on-windows">Set up Studio</a> ·
+  <a href="geometry/PHASE9.md#run-the-character-gallery">Run the CPU demo</a> ·
+  <a href="geometry/PHASE9.md">Character guide</a> ·
+  <a href="geometry/PHASE7.md">Scripted modeling</a> ·
+  <a href="ROADMAP.md">Roadmap</a>
 </p>
+
+## Character animation
+
+| Ember in motion | What the GLB contains |
+| :---: | :--- |
+| ![Ember glances sideways, blinks and speaks in a looping render of the exported mesh](docs/characters/motion.png) | **15 body joints** for posing the head and limbs.<br><br>**15 facial morph targets** for independent blinks, gaze, brow lift, smile, jaw opening, lip rounding and tongue lift.<br><br>**One silent speech clip** driven by [editable timing cues](geometry/examples/speech.json). |
+
+The animation uses Skeuos geometry and the exported mouth poses. The gallery adds a blink, a glance and a camera orbit. [View still frames](docs/characters/ember.png) or [generate the two sample characters on CPU](geometry/PHASE9.md#run-the-character-gallery) with Rust. The examples need no model weights or private reference files.
+
+### From painted features to moving surfaces
+
+| Source in clay | Sculpted and rigged | Jaw open |
+| :---: | :---: | :---: |
+| ![Ember before facial geometry is added](docs/characters/source-clay.png) | ![Raised eyelid rims, nose and closed lip seam](docs/characters/rest-clay.png) | ![Separated lips revealing modeled teeth and a recessed mouth](docs/characters/open-clay.png) |
+
+In Studio, select a textured, unrigged A-pose character. Choose **Align facial features**, mark the four eye corners, two mouth corners and chin, then choose **Fit view → Preview sculpt → Preview expressions**. Use **Gaze** to move the eyes together or separately. **Play speech** previews a timed sequence of mouth poses. **Save expression rig** creates a separate copy with the neutral face at rest.
+
+The front image leaves depth uncertain. Check the profile before saving. Speech uses supplied timings and does not analyze audio. [See the controls, file format and validation results](geometry/PHASE9.md).
+
+## Explore the tools
+
+| I want to… | Start here |
+| --- | --- |
+| Generate a textured character from an image | [Studio setup](#run-studio-on-windows) · [Mesh quality](#choose-mesh-quality) |
+| Pose an existing model or build an expression rig | [Body fit](geometry/PHASE9.md#phase-92--fit-a-character) · [Facial landmarks](geometry/PHASE9.md#phase-93a--align-facial-features) · [Speech cues](geometry/PHASE9.md#write-a-speech-clip) |
+| Compare a design with several references | [Iterative fitting](geometry/PHASE8.md) · [Four-view texturing](#try-four-view-texturing) |
+| Build precise parts or connect an assistant | [Modeling recipes](geometry/PHASE7.md) · [Local MCP tools](geometry/ASSISTANTS.md) |
+| Check the evidence or run the engine directly | [Skeuos CLI](geometry/README.md) · [Benchmarks](#measured-results) · [Project history](PROJECT_STATUS.md) |
+
+## Scripted modeling
 
 | Join two solids | Cut three holes | Place two fasteners |
 | :---: | :---: | :---: |
@@ -63,6 +95,7 @@ Give creators a way to keep working on a generated model without starting over. 
 | Repair | Highlight problem edges. Preview removing detached parts, filling eligible small holes, or separating pinched surfaces. |
 | Refine | Rebuild the texture from a matching reference or eligible embedded image. Smooth eligible regions independently and compare before and after. |
 | Add a view | Project matching rear and side images onto an existing model and check alignment from fixed camera angles. |
+| Rig and animate | Fit a skeleton, sculpt neutral features, preview facial motion and export a timed speech clip. |
 | Keep and export | Save a revised copy to the local library and export a GLB. The original remains available. |
 
 ### Try a local shape edit
@@ -120,6 +153,8 @@ npm.cmd ci
 Setup downloads the pinned Mini Turbo weights and LibTorch to `%LOCALAPPDATA%\Creator3D`. Use `.\setup.ps1 -ImageEditor` for the optional reference editor. Studio stores models in `%LOCALAPPDATA%\com.creator3d.studio\models`. The [setup and verification notes](PROJECT_STATUS.md) cover the standalone generator and installer build.
 
 ## Measured results
+
+**Facial motion.** On the Ultra benchmark, the visible eye surfaces covered 660 and 682 pixels at rest, 327 and 346 at half blink and zero at full blink in a fixed front crop. No teeth or tongue were visible at rest. Three.js reopened the exported rigs for Ultra and two procedural characters, Ember and Tide. [See the measurements and limits](geometry/PHASE9.md#character-checks).
 
 On an RTX 4050 Laptop GPU with 6 GB VRAM, one Phase 5 High character run generated 76,236 triangles in 13.70 seconds with 2,885 MiB of peak sampled device memory. This covers the worker through GLB export. The optional CPU texture pass runs afterward. The [quality comparison](geometry/PHASE5.md) includes Standard, Ultra and a fully sampled 193³ control. Results depend on the input and system.
 

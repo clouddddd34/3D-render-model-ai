@@ -1,14 +1,123 @@
 # Phase 9 · Character rigging
 
+[Studio workflow](#studio-workflow) · [CPU gallery](#run-the-character-gallery) · [Speech cues](#write-a-speech-clip) · [Checks](#character-checks) · [Body fitting](#phase-92--fit-a-character) · [Manual rigging](#phase-91--manual-rigging)
+
+![Ember in a neutral pose, a wink and a rounded speech pose](../docs/characters/ember.png)
+
+*Ember, rendered from the exported GLB. From left to right, the same mesh at rest, winking with a smile, and forming a rounded vowel.*
+
+## Studio workflow
+
+1. **Choose the original.** Start with a textured Studio character facing +Z, upright in a relaxed A pose with separated arms and legs. For a body-only copy, go directly to [Preview character rig](#phase-92--fit-a-character).
+2. **Place seven guides.** Open **Align facial features** and choose the matching front image. Mark both eyes, the mouth corners and the chin in the same order on both views. Choose **Fit view**. Save the guides if you plan to revisit the fit. [Detailed placement instructions](#phase-93a--align-facial-features)
+3. **Check the neutral face.** Choose **Preview sculpt**. Inspect the front and both 35° views in Clay and Texture. Adjust feature depth and subdivision, then choose **Update preview**. For a static model, choose **Save sculpted copy** here.
+4. **Build the moving surfaces.** Stay in the sculpt preview. Keep the built-in speech demo or choose **Load speech JSON**. Select **Preview expressions**. Skeuos rebuilds the eyelid and lip contours, adds the mouth interior, fits the skeleton and writes the animation.
+5. **Test the rig.** Choose **Frame face**. Blink one eye at a time, turn the head and use **Gaze**. Disable **Link eyes** to move each eye separately. Play the speech clip and check the mouth from both sides. **Stop speech** restores the manual mouth controls. **Reset face** clears facial weights and stops playback.
+6. **Keep the result.** Choose **Save expression rig**, then **Export GLB** from the library. The GLB opens at rest and includes the timed clip. Current slider values and camera angles are temporary. Return to the original for further mesh edits.
+
+## Phase 9.3d · Gaze and speech
+
+| Neutral | Look right | Full blink |
+| :---: | :---: | :---: |
+| ![Eyes facing forward](../docs/characters/rest.png) | ![Both irises shifted to screen right](../docs/characters/look.png) | ![Closed lids covering both eye surfaces](../docs/characters/blink.png) |
+
+The 15 morph targets use weights from 0 to 1. Left and right refer to screen order in the initial front view. Each gaze slider drives one of two opposing targets at a time. The curved eye surface turns most at its center and tapers to zero motion at its stitched edge. This approximates a glance within a limited range. The rig has no separate eyeball joints.
+
+| Region | Exported targets | What to check |
+| --- | --- | --- |
+| Lids and brows | `blinkLeft`, `blinkRight`, `browRaise` | A blink covers the iris without dragging it down. |
+| Screen-left eye | `leftLookLeft`, `leftLookRight`, `leftLookUp`, `leftLookDown` | Disable linking and move only this eye. |
+| Screen-right eye | `rightLookLeft`, `rightLookRight`, `rightLookUp`, `rightLookDown` | Check the opposite eye stays still. |
+| Mouth | `smile`, `jawOpen`, `lipRound`, `tongueUp` | Open the jaw before lifting the tongue. Inspect the corners during a smile. |
+
+The two dental arches each contain eight generated teeth. The tongue is a separate closed surface. Skeuos adds all 17 parts to the same indexed primitive and gives them new texture swatches. They are stylized estimates, since the reference does not show the inside of a closed mouth.
+
+## Run the character gallery
+
+From the repository root, use a Rust 2024 toolchain and platform linker. Cargo needs access to the dependencies on its first run. Choose a **new** directory for each run. The directory is relative to the geometry crate unless you use an absolute path as shown here.
+
+```powershell
+$env:SKEUOS_GALLERY = Join-Path (Get-Location) 'character-gallery'
+cargo test --manifest-path geometry/Cargo.toml --locked --lib character_gallery -- --ignored --nocapture
+```
+
+The [gallery generator](src/inspect/refine/region/face/gallery.rs) builds Ember and Tide from mathematical surfaces, paints their textures and runs the same expression exporter as Studio. It creates a folder per character with `source.glb`, `front.png`, `guides.json`, `rig.glb`, clay and textured renders, and a comparison strip. Ember also includes a 42-frame animated PNG. These are procedural test models with simple bodies. Neither uses the local Ultra files.
+
+![Tide in neutral, winking and speaking poses](../docs/characters/tide.png)
+
+*Tide has a wider head, different eye spacing and a different mouth height. Both samples use the same sculpt settings.*
+
+To recreate Ember with the CLI, run the following after generating the gallery. Use a fresh output filename.
+
+```powershell
+cargo run --locked --manifest-path geometry/Cargo.toml -- expression-rig character-gallery/ember/guides.json character-gallery/ember/source.glb character-gallery/ember/front.png character-gallery/ember/replay.glb geometry/examples/relief.json geometry/examples/speech.json
+```
+
+The last two arguments are optional. Omit both for the default sculpt and speech demo. To supply only new timings, keep [the default relief file](examples/relief.json) in the first optional position.
+
+## Write a speech clip
+
+Create a JSON array of timed mouth shapes, also called visemes. Each entry is a keyframe. The player blends linearly between adjacent shapes. To hold a shape, repeat it at a later time. This short example closes the lips, opens into a vowel, then returns to rest.
+
+```json
+[
+  {"seconds": 0.00, "shape": "rest"},
+  {"seconds": 0.12, "shape": "m"},
+  {"seconds": 0.32, "shape": "a"},
+  {"seconds": 0.55, "shape": "a"},
+  {"seconds": 0.75, "shape": "rest"}
+]
+```
+
+| Shape | Motion |
+| --- | --- |
+| `rest` | Neutral, closed mouth |
+| `m` | Closed lips with slight rounding |
+| `a` | Wide jaw opening |
+| `e` | Spread lips with a smaller opening |
+| `o` | Rounded lips and an open jaw |
+| `l` | Raised tongue behind the upper teeth |
+| `f` | Narrow opening with a small smile |
+
+Use 2 to 2,048 cues. Start at zero with `rest`, increase seconds strictly and end with `rest` within 300 seconds. Studio accepts JSON files up to 256 KiB. The [built-in example](examples/speech.json) lasts 2.65 seconds. **Play speech** loops the silent clip and leaves blinks, gaze and head rotation available. The clip contains timing data only. There is no audio transcription or automatic synchronization.
+
+## Character checks
+
+| Character | Source | Rig vertices | Rig triangles |
+| --- | --- | ---: | ---: |
+| Ember | Procedural, narrower face | 19,789 | 38,164 |
+| Tide | Procedural, wider face | 19,357 | 37,300 |
+| Ultra | Local Phase 5 generation, seed 42 | 89,504 | 168,904 |
+
+After generating the gallery, install the repository's JavaScript dependencies and check both files in Three.js.
+
+```powershell
+npm.cmd ci
+node geometry/tests/ultra-rig.mjs --expressions character-gallery/ember/rig.glb --sample
+node geometry/tests/ultra-rig.mjs --expressions character-gallery/tide/rig.glb --sample
+```
+
+The tests reopen the exported skin and animation, sample five weights per target, inspect normals, check the eyes during a head turn and look for triangle crossings in eight poses. The crossing check samples a front region, skips shared vertices and does not detect every coplanar contact. The gallery shares one construction method across two sets of proportions. These checks cannot establish performance on arbitrary scans, occluded faces or characters with very different proportions.
+
+### Troubleshooting
+
+| Symptom | What to try |
+| --- | --- |
+| Saved guides fail to load | Reopen the exact original GLB and front image. Both checksums are recorded in the guide file. |
+| A feature crosses a seam or the mesh would fold | Move the marks onto visible skin, use two subdivision passes and reduce neutral depth. If hair or glasses cover the feature, use a clearer source. |
+| Body fitting reports ambiguous sections | Check for a relaxed A pose with a clear gap on each side of the torso. Manual body fitting is available separately. |
+| Only the five original controls appear | Older 9.3c copies have no speech clip. Rebuild from the original guides to add the new targets. |
+| A GLB viewer opens a still face | Choose the animation named `Speech` in a viewer that supports skinned GLBs and morph targets. |
+
 ## Phase 9.3c · Preview expressions
 
 Start with the original textured, unrigged A-pose character facing +Z. In **Align facial features**, load the front reference and guides, then choose **Preview sculpt**. Check the neutral face first. **Preview expressions** builds the expression surfaces and body rig from the same inputs and sculpt settings in one operation.
 
 1. Use **Frame face** and switch between Texture, Clay and Wire. Try each blink separately, then raise the brows, smile and open the jaw. Turn the head to check the lid edges and lips from another angle.
-2. **Save expression rig** creates a separate GLB with a 15-joint skin and five morph targets. The sliders preview motion. The saved model starts in the neutral pose with all weights at zero. The same controls appear when you reopen the copy in Studio.
+2. **Save expression rig** creates a separate GLB with a 15-joint skin. The first release included five morph targets. Current exports include the [additional gaze and speech targets](#phase-93d--gaze-and-speech). The saved model starts with all weights at zero.
 3. For mesh edits or a new fit, return to the unrigged source. If a cut is rejected, check that all seven anchors lie on visible skin. Try two subdivision passes. Hair crossing a feature, large seams or a coarse mesh can prevent fitting.
 
-The target names are `blinkLeft` and `blinkRight` in front-view screen order, plus `browRaise`, `smile` and `jawOpen`. Each uses weights from 0 to 1. Skeuos fits contour rings to the source skin and moves the lids over separate, stationary textured eye surfaces. The lip rims turn inward to a recessed lining. The jaw control deforms the lower lip and chin. This version has no gaze rotation, teeth, tongue, speech or animation clips.
+Skeuos fits contour rings to the source skin and moves the lids over independent textured eye surfaces. The lip rims turn inward to a recessed lining. The jaw control deforms the lower lip and chin.
 
 The exporter keeps a single indexed primitive, adds padded texture strips for the new surfaces and stores sparse position and normal deltas. The original asset is unchanged. The mesh extras include the face center, eye spacing and three half-open triangle ranges for the two eye surfaces and mouth lining.
 
@@ -22,7 +131,15 @@ node geometry/tests/ultra-rig.mjs --expressions output/ultra-expressions.glb --a
 cargo test --manifest-path geometry/Cargo.toml --locked --lib expression_round_trip -- --ignored --nocapture
 ```
 
-Ultra produced 87,022 vertices and 164,008 triangles. In the 384 × 384 front crop the visible eye surfaces covered 660 and 682 pixels at rest, 327 and 346 at half blink, and zero at full blink. The mouth lining covered zero pixels at rest and 339 at full opening. These are visibility checks on one character. The Three.js test also samples five weights per control, checks for crossing triangles in six facial poses and repeats the limb tests. It cannot exclude every collision or establish performance on other characters.
+The fixed 384 × 384 front crop gives the following visible pixel counts on the current Ultra export. They measure occlusion on this character. The Three.js test also repeats the elbow, knee and head checks.
+
+| Pose | Left eye | Right eye | Lining | Teeth and tongue |
+| --- | ---: | ---: | ---: | ---: |
+| Rest | 660 | 682 | 0 | 0 |
+| Half blink and half-open jaw | 327 | 346 | 63 | 112 |
+| Full blink | 0 | 0 | 0 | 0 |
+| Open jaw | 660 | 682 | 125 | 214 |
+| Wink, raised brows, smile and open jaw | 0 | 682 | 147 | 229 |
 
 ## Phase 9.3b · Sculpt a neutral face
 
@@ -85,7 +202,7 @@ The fit uses weighted least squares for uniform scale, rotation and translation.
 
 ## Phase 9.3 · Facial detail research
 
-The [face study](FACIAL_DETAIL.md) compares texture, geometry and triangle coverage across three resolutions and tests whether subdivision alone adds relief. It includes an offline viewer and a proposed alignment and reconstruction workflow. Facial reconstruction and expression export remain in development.
+The [face study](FACIAL_DETAIL.md) compares texture, geometry and triangle coverage across three resolutions and tests whether subdivision alone adds relief. It includes an offline viewer and the research behind the alignment, sculpting and rigging tools. Independent profile fitting and broader evaluation remain open.
 
 ## Phase 9.2 · Fit a character
 
