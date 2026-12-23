@@ -7,6 +7,9 @@ use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
 mod construct;
+pub mod face;
+#[cfg(test)]
+mod face_study;
 pub(crate) use construct::construct;
 mod reference;
 mod sculpt;

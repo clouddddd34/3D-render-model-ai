@@ -9,9 +9,10 @@ export type CameraAngle = 'front' | 'rear' | 'positiveX' | 'negativeX';
 const directions: Record<CameraAngle, [number, number, number]> = {
   front: [0, 0, 1], rear: [0, 0, -1], positiveX: [1, 0, 0], negativeX: [-1, 0, 0],
 };
-export interface MeshStats { vertices: number; triangles: number }
+export interface MeshStats { vertices: number; triangles: number; joints?: number }
+export interface Pose { joint: string; degrees: number; skeleton: boolean }
 export interface Defects { open: number[][]; multiple: number[][]; winding: number[][]; truncated: boolean }
-interface DisplayOptions { shading: Shading; wireframe: boolean; defects?: Defects }
+interface DisplayOptions { shading: Shading; wireframe: boolean; defects?: Defects; pose?: Pose }
 
 function drawAxes(canvas: HTMLCanvasElement, camera: T.Camera) {
   const ctx = canvas.getContext('2d');
@@ -43,7 +44,8 @@ function drawAxes(canvas: HTMLCanvasElement, camera: T.Camera) {
   }
 }
 
-export function Viewport({ model, shading, wireframe, frameRequest, onStats, onError, defects, preserveView, viewRequest }: {
+export function Viewport({ model, shading, wireframe, frameRequest, onStats, onError, defects, preserveView, viewRequest, pose }: {
+  pose?: Pose;
   viewRequest?: { angle: CameraAngle };
   defects?: Defects;
   preserveView?: boolean;
@@ -60,7 +62,7 @@ export function Viewport({ model, shading, wireframe, frameRequest, onStats, onE
   const actions = useRef<{ style: (options: DisplayOptions) => void; frame: (angle?: CameraAngle) => void } | null>(null);
   const initialAngle = useRef(viewRequest?.angle);
   const display = useRef<DisplayOptions>({ shading, wireframe });
-  display.current = { shading, wireframe, defects };
+  display.current = { shading, wireframe, defects, pose };
 
   useEffect(() => {
     const element = host.current!;
@@ -91,6 +93,7 @@ export function Viewport({ model, shading, wireframe, frameRequest, onStats, onE
     const wire = new T.MeshBasicMaterial({ color: colors.surface, wireframe: true });
     const originals = new Map<T.Mesh, T.Material | T.Material[]>();
     let content: T.Object3D | undefined;
+    let helper: T.SkeletonHelper | undefined;
     let bounds: T.Sphere | undefined;
     let disposed = false;
     let needsRender = true;
@@ -135,6 +138,18 @@ export function Viewport({ model, shading, wireframe, frameRequest, onStats, onE
 
     function style(options: DisplayOptions) {
       markEdges(options.defects);
+      if (helper) {
+        const p = options.pose;
+        helper.visible = !!p?.skeleton;
+        for (const bone of helper.bones) {
+          bone.rotation.set(0, 0, 0);
+          if (p && bone.name === p.joint) {
+            const angle = T.MathUtils.degToRad(p.degrees);
+            if (p.joint === 'head') bone.rotation.y = angle;
+            else bone.rotation.x = p.joint.endsWith('Forearm') ? -angle : angle;
+          }
+        }
+      }
       for (const [mesh, original] of originals) {
         mesh.material = options.wireframe ? wire : options.shading === 'Clay' ? clay : original;
       }
@@ -157,9 +172,10 @@ export function Viewport({ model, shading, wireframe, frameRequest, onStats, onE
 
     function show(object: T.Object3D) {
       if (disposed) { disposeModel(object); return; }
-      const stats = { vertices: 0, triangles: 0 };
+      const stats: MeshStats = { vertices: 0, triangles: 0 };
       object.traverse(node => {
         if (!(node instanceof T.Mesh)) return;
+        if (node instanceof T.SkinnedMesh) stats.joints = node.skeleton.bones.length;
         const vertices = node.geometry.getAttribute('position')?.count ?? 0;
         stats.vertices += vertices;
         stats.triangles += Math.floor((node.geometry.getIndex()?.count ?? vertices) / 3);
@@ -177,6 +193,12 @@ export function Viewport({ model, shading, wireframe, frameRequest, onStats, onE
       group.add(object);
       group.scale.setScalar(2 / longest);
       scene.add(group);
+      if (stats.joints) {
+        helper = new T.SkeletonHelper(object);
+        helper.renderOrder = 12;
+        helper.frustumCulled = false;
+        scene.add(helper);
+      }
       const previewBox = new T.Box3().setFromObject(group);
       bounds = previewBox.getBoundingSphere(new T.Sphere());
       controls.minDistance = bounds.radius * 0.25;
@@ -235,6 +257,7 @@ export function Viewport({ model, shading, wireframe, frameRequest, onStats, onE
       if (preserveView && content) orbit.current = { position: camera.position.clone(), target: controls.target.clone() };
       clearMarkers();
       controls.dispose();
+      helper?.dispose();
       if (content) {
         for (const [mesh, original] of originals) mesh.material = original;
         disposeModel(content);
@@ -248,7 +271,7 @@ export function Viewport({ model, shading, wireframe, frameRequest, onStats, onE
     };
   }, [model, onStats, onError, preserveView]);
 
-  useEffect(() => { actions.current?.style({ shading, wireframe, defects }); }, [shading, wireframe, defects]);
+  useEffect(() => { actions.current?.style({ shading, wireframe, defects, pose }); }, [shading, wireframe, defects, pose]);
   useEffect(() => { actions.current?.frame(); }, [frameRequest]);
   useEffect(() => {
     initialAngle.current = viewRequest?.angle;

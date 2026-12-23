@@ -1,0 +1,21 @@
+{
+  "source":"8c2adb0c-4568096",
+  "reference":"76ba194b-349192",
+  "size":[444,811],
+  "crop":{"center":[0.5,0.105],"width":0.15},
+  "anchors":[
+    {"model":[126,162],"reference":[203,84],"confidence":"visible"},
+    {"model":[177,168],"reference":[218,86],"confidence":"visible"},
+    {"model":[237,168],"reference":[234,86],"confidence":"visible"},
+    {"model":[288,162],"reference":[250,84],"confidence":"visible"},
+    {"model":[179,256],"reference":[218,113],"confidence":"visible"},
+    {"model":[232,256],"reference":[235,113],"confidence":"visible"},
+    {"model":[202,299],"reference":[226,128],"confidence":"uncertain"}
+  ],
+  "checks":[
+    {"model":[190,208],"reference":[227,102],"confidence":"uncertain"},
+    {"model":[150,160],"reference":[211,83],"confidence":"visible"},
+    {"model":[263,160],"reference":[243,83],"confidence":"visible"},
+    {"model":[205,254],"reference":[227,112],"confidence":"visible"}
+  ]
+}

@@ -40,14 +40,14 @@ fn pick(src: &Analysis, p: Pick) -> Check<Hit> {
     Ok(h)
 }
 
-struct Surface {
-    points: Vec<Point>,
-    uv: Vec<Uv>,
-    faces: Vec<Face>,
+pub(super) struct Surface {
+    pub(super) points: Vec<Point>,
+    pub(super) uv: Vec<Uv>,
+    pub(super) faces: Vec<Face>,
 }
 
 impl Surface {
-    fn load(src: &Analysis) -> Check<Self> {
+    pub(super) fn load(src: &Analysis) -> Check<Self> {
         let data = view(&src.doc["bufferViews"][0], src.bin)?;
         let uv = if data.len() == src.points.len() * 32 {
             data.chunks_exact(32)
@@ -127,7 +127,7 @@ impl Surface {
 
     // Interpolate only within a texture chart. Position duplicates at UV seams
     // remain separate indices but share exactly the same geometric midpoint.
-    fn interpolate(&mut self, f: Face, w: V, offset: V) -> u32 {
+    pub(super) fn interpolate(&mut self, f: Face, w: V, offset: V) -> u32 {
         let id = self.points.len() as u32;
         self.points.push(std::array::from_fn(|k| {
             (offset[k] + dot(w, f.map(|i| self.points[i as usize][k] as f64))) as f32

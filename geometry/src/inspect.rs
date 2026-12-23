@@ -4,14 +4,17 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 mod cleanup;
 mod refine;
+pub use refine::face;
 pub(crate) use refine::{assembly_views, construct};
 mod repair;
+mod rig;
 pub use cleanup::keep_largest;
 pub use refine::{
     Brush, Camera, Operation, RefineOptions, Review, SharedReference, ViewAngle, refine_glb,
     refine_with_view, refine_with_views, review,
 };
 pub use repair::{RepairOptions, repair_glb};
+pub use rig::Rig;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Generation {

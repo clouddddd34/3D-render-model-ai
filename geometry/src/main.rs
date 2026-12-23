@@ -3,6 +3,72 @@ use skeuos::{Part, inspect_glb, keep_largest};
 use std::{env, fs, io::Write};
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args_os().collect();
+    if args.get(1).is_some_and(|a| a == "sculpt-face") {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        if !(6..=7).contains(&args.len()) {
+            return Err("Usage: skeuos sculpt-face guides.json source.glb reference.png new-directory [relief.json]".into());
+        }
+        let guides: skeuos::face::Guides = serde_json::from_slice(&fs::read(&args[2])?)?;
+        let settings: skeuos::face::Relief = match args.get(6) {
+            Some(path) => serde_json::from_slice(&fs::read(path)?)?,
+            None => Default::default(),
+        };
+        let dir = std::path::Path::new(&args[5]);
+        let result = guides.sculpt(&fs::read(&args[3])?, &fs::read(&args[4])?, settings)?;
+        fs::create_dir(dir)?;
+        for (stage, views) in [("before", &result.before), ("after", &result.after)] {
+            for (angle, v) in ["front", "positive", "negative"].into_iter().zip(views) {
+                for (layer, png) in [("clay", &v.clay), ("wire", &v.wire), ("texture", &v.color)] {
+                    fs::File::create_new(dir.join(format!("{stage}-{angle}-{layer}.png")))?
+                        .write_all(&STANDARD.decode(png)?)?;
+                }
+            }
+        }
+        fs::File::create_new(dir.join("relief.json"))?
+            .write_all(&serde_json::to_vec_pretty(&settings)?)?;
+        fs::File::create_new(dir.join("model.glb"))?.write_all(&result.bytes)?;
+        println!(
+            "{} vertices moved, {} added, {} triangles, maximum depth {:.2}% of eye spacing, checksum {}",
+            result.moved,
+            result.added,
+            result.triangles,
+            result.max_depth_percent,
+            skeuos::checksum(&result.bytes)
+        );
+        return Ok(());
+    }
+    if args.get(1).is_some_and(|a| a == "align-face") {
+        if args.len() != 5 {
+            return Err("Usage: skeuos align-face guides.json source.glb reference.png".into());
+        }
+        let guides: skeuos::face::Guides = serde_json::from_slice(&fs::read(&args[2])?)?;
+        let result = guides.align(&fs::read(&args[3])?, &fs::read(&args[4])?)?;
+        println!("{}", serde_json::to_string_pretty(&result)?);
+        return Ok(());
+    }
+    if args.get(1).is_some_and(|a| a == "fit-rig") {
+        if args.len() != 4 {
+            return Err("Usage: skeuos fit-rig source.glb new-skeleton.json".into());
+        }
+        let rig = skeuos::Rig::fit(&fs::read(&args[2])?)?;
+        let recipe = serde_json::to_vec_pretty(&rig)?;
+        fs::File::create_new(&args[3])?.write_all(&recipe)?;
+        println!(
+            "Estimated A-pose skeleton. Review joint positions before binding with skeuos rig."
+        );
+        return Ok(());
+    }
+    if args.get(1).is_some_and(|a| a == "rig") {
+        if args.len() != 5 {
+            return Err("Usage: skeuos rig skeleton.json source.glb new-rig.glb".into());
+        }
+        let rig: skeuos::Rig = serde_json::from_slice(&fs::read(&args[2])?)?;
+        let source = fs::read(&args[3])?;
+        let output = rig.bind(&source)?;
+        fs::File::create_new(&args[4])?.write_all(&output)?;
+        println!("Rig exported, checksum {}", skeuos::checksum(&output));
+        return Ok(());
+    }
     if args.get(1).is_some_and(|a| a == "mcp") {
         let has_mesh = args
             .get(2)

@@ -1,0 +1,21 @@
+{
+  "source": "8c2adb0c-4568096",
+  "blend": 0.045,
+  "bones": [
+    {"name":"hips","parent":null,"start":[0,-0.18,0],"end":[0,0.22,0]},
+    {"name":"chest","parent":0,"start":[0,0.22,0],"end":[0,0.58,0]},
+    {"name":"head","parent":1,"start":[0,0.58,0],"end":[0,0.94,0]},
+    {"name":"negativeXArm","parent":1,"start":[-0.18,0.55,0.01],"end":[-0.34,0.29,0.01]},
+    {"name":"negativeXForearm","parent":3,"start":[-0.34,0.29,0.01],"end":[-0.435,0.055,0.06]},
+    {"name":"negativeXHand","parent":4,"start":[-0.435,0.055,0.06],"end":[-0.47,-0.07,0.09]},
+    {"name":"negativeXThigh","parent":0,"start":[-0.11,-0.16,0],"end":[-0.15,-0.55,0.04]},
+    {"name":"negativeXShin","parent":6,"start":[-0.15,-0.55,0.04],"end":[-0.15,-0.9,0]},
+    {"name":"negativeXFoot","parent":7,"start":[-0.15,-0.9,0],"end":[-0.15,-0.96,0.17]},
+    {"name":"positiveXArm","parent":1,"start":[0.18,0.55,0.01],"end":[0.34,0.29,0.01]},
+    {"name":"positiveXForearm","parent":9,"start":[0.34,0.29,0.01],"end":[0.435,0.055,0.06]},
+    {"name":"positiveXHand","parent":10,"start":[0.435,0.055,0.06],"end":[0.47,-0.07,0.09]},
+    {"name":"positiveXThigh","parent":0,"start":[0.11,-0.16,0],"end":[0.15,-0.55,0.04]},
+    {"name":"positiveXShin","parent":12,"start":[0.15,-0.55,0.04],"end":[0.15,-0.9,0]},
+    {"name":"positiveXFoot","parent":13,"start":[0.15,-0.9,0],"end":[0.15,-0.96,0.17]}
+  ]
+}

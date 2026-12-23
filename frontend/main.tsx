@@ -4,9 +4,10 @@ import { Channel, invoke } from '@tauri-apps/api/core';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { ArrowDownToLine, ChevronDown, Frame, Grid3X3, ImagePlus, X } from 'lucide-react';
-import { Viewport, type CameraAngle, type Defects, type MeshStats, type Shading } from './Viewport';
+import { Viewport, type CameraAngle, type Defects, type MeshStats, type Pose, type Shading } from './Viewport';
 import { useThumbnail } from './thumbnails';
 import { RegionEditor } from './RegionEditor';
+import { FaceAlignment } from './FaceAlignment';
 import { Modeling, type Design } from './Modeling';
 import { AssistantSetup } from './AssistantSetup';
 import './style.css';
@@ -252,8 +253,28 @@ interface RefinementRequest {
   additional: { path: string; angle: ExtraAngle }[];
 }
 
+const restPose: Pose = { joint: 'positiveXForearm', degrees: 0, skeleton: false };
+
+function PoseControls({ pose, change }: { pose: Pose; change: (pose: Pose) => void }) {
+  const head = pose.joint === 'head';
+  return <div className="repair-controls pose-controls">
+    <select aria-label="Joint" value={pose.joint} onChange={e => change({ ...pose, joint: e.target.value, degrees: 0 })}>
+      <option value="positiveXForearm">Elbow +X</option>
+      <option value="negativeXForearm">Elbow −X</option>
+      <option value="positiveXShin">Knee +X</option>
+      <option value="negativeXShin">Knee −X</option>
+      <option value="head">Head</option>
+    </select>
+    <label><input type="checkbox" checked={pose.skeleton} onChange={e => change({ ...pose, skeleton: e.target.checked })}/> Skeleton</label>
+    <input type="range" aria-label="Joint rotation in degrees" min={head ? -25 : 0} max={head ? 25 : 60}
+      value={pose.degrees} onChange={e => change({ ...pose, degrees: Number(e.target.value) })}/>
+    <output>{pose.degrees}°</output>
+    <button onClick={() => change({ ...pose, degrees: 0 })}>Reset</button>
+  </div>;
+}
+
 function RefinementPreview({ asset, original, request, cancel, onSaved }: {
-  asset: Asset; original: ArrayBuffer; request: RefinementRequest;
+  asset: Asset; original: ArrayBuffer; request: RefinementRequest | 'rig';
   cancel: () => void; onSaved: (asset: Asset) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -262,17 +283,23 @@ function RefinementPreview({ asset, original, request, cancel, onSaved }: {
   const [stats, setStats] = useState<MeshStats | null>(null);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
-  const [shading, setShading] = useState<Shading>(request.texture ? 'Material' : 'Clay');
+  const rig = request === 'rig';
+  const [pose, setPose] = useState({ ...restPose, skeleton: true });
+  const [shading, setShading] = useState<Shading>(rig || request.texture ? 'Material' : 'Clay');
   const [view, setView] = useState<{ angle: CameraAngle } | undefined>(
-    request.additional.length ? { angle: request.additional[0].angle } : undefined);
+    rig ? { angle: 'front' } : request.additional.length ? { angle: request.additional[0].angle } : undefined);
   const [ticket] = useState(() => crypto.randomUUID());
   useEffect(() => {
     let active = true;
     const element = dialog.current!;
     element.showModal();
-    const { surface, texture, reference, additional } = request;
     invoke('refinement_session', { ticket, active: true })
-      .then(() => active ? invoke<ArrayBuffer>('preview_refinement', { id: asset.id, ticket, options: { surface, texture }, reference, additional }) : null)
+      .then(() => {
+        if (!active) return null;
+        if (request === 'rig') return invoke<ArrayBuffer>('preview_rig', { id: asset.id, ticket });
+        const { surface, texture, reference, additional } = request;
+        return invoke<ArrayBuffer>('preview_refinement', { id: asset.id, ticket, options: { surface, texture }, reference, additional });
+      })
       .then(bytes => { if (active) setCopy(bytes); })
       .catch(reason => { if (active) setError(String(reason)); });
     return () => {
@@ -292,7 +319,7 @@ function RefinementPreview({ asset, original, request, cancel, onSaved }: {
   return <dialog className="cleanup-preview repair-preview" ref={dialog} aria-labelledby="refine-title"
     onCancel={e => { e.preventDefault(); if (!saving) cancel(); }}>
     <div className="repair-controls">
-      <h2 id="refine-title">Skeuos refinement</h2>
+      <h2 id="refine-title">{rig ? 'Character rig' : 'Skeuos refinement'}</h2>
       <select aria-label="Jump to view" value="" disabled={!stats} onChange={e => setView({ angle: e.target.value as CameraAngle })}>
         <option value="" disabled>View angle</option>
         {Object.entries(viewNames).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
@@ -305,19 +332,24 @@ function RefinementPreview({ asset, original, request, cancel, onSaved }: {
     </div>
     <div className="viewport-stage">
       <Viewport model={before ? original : copy} shading={shading} wireframe={false} preserveView
-        viewRequest={view} frameRequest={0} onStats={setStats} onError={setError}/>
-      {!stats && !error && <p className="viewport-message">{copy ? 'Opening model…' : 'Refining on CPU…'}</p>}
+        pose={rig && !before ? pose : undefined} viewRequest={view} frameRequest={0} onStats={setStats} onError={setError}/>
+      {!stats && !error && <p className="viewport-message">{copy ? 'Opening model…' : rig ? 'Fitting skeleton…' : 'Refining on CPU…'}</p>}
     </div>
     {error && <p role="alert">{error}</p>}
+    {rig ? <>
+      {!before && stats?.joints && <PoseControls pose={pose} change={setPose}/>}
+      <p className="field-hint">Check the elbows, knees and head. Poses are temporary. Saving creates a rigged copy in the rest pose.</p>
+    </> : <>
     <p>{[request.surface && 'Surface smoothing', request.texture && (request.reference ? 'Front reference' : 'Embedded texture'),
       ...request.additional.map(view => viewNames[view.angle]),
       stats && number.format(stats.triangles) + ' triangles'].filter(Boolean).join(' · ')}</p>
     <p className="field-hint">{request.additional.length ? 'Check the image alignment and seams from several angles. ' :
       request.texture ? 'Rotate to inspect the sides and back. Unseen colors are estimated. ' : ''}Saving keeps the original.</p>
+    </>}
     <footer>
       <button onClick={cancel} disabled={saving}>Cancel</button>
       <button className="primary" disabled={saving || !!error || before || !copy || !stats} onClick={save}>
-        {saving ? 'Saving…' : 'Save refined copy'}
+        {saving ? 'Saving…' : rig ? 'Save rigged copy' : 'Save refined copy'}
       </button>
     </footer>
   </dialog>;
@@ -480,8 +512,10 @@ function App() {
   const [repair, setRepair] = useState<RepairRequest | null>(null);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [regionOpen, setRegionOpen] = useState(false);
+  const [faceOpen, setFaceOpen] = useState(false);
   const [modeling, setModeling] = useState<'new' | 'revise' | null>(null);
-  const [refinement, setRefinement] = useState<RefinementRequest | null>(null);
+  const [refinement, setRefinement] = useState<RefinementRequest | 'rig' | null>(null);
+  const [pose, setPose] = useState(restPose);
   const [refineTexture, setRefineTexture] = useState(true);
   const [quality, setQuality] = useState('high');
   const [seed, setSeed] = useState('42');
@@ -595,7 +629,9 @@ function App() {
     setOverlay(undefined);
     setRepair(null);
     setRefinement(null);
+    setPose(restPose);
     setRegionOpen(false);
+    setFaceOpen(false);
     setStats(null);
     setViewError('');
     setSelected(asset);
@@ -716,7 +752,7 @@ function App() {
 
   useEffect(() => {
     function shortcuts(event: KeyboardEvent) {
-      if (assistantOpen || modeling || regionOpen || refinement || repair || previewRemoval !== null || event.repeat || event.isComposing || event.altKey || event.metaKey) return;
+      if (assistantOpen || modeling || regionOpen || faceOpen || refinement || repair || previewRemoval !== null || event.repeat || event.isComposing || event.altKey || event.metaKey) return;
       if (event.target instanceof HTMLElement && (event.target.isContentEditable ||
         event.target.closest('input, textarea, select, [role="textbox"]'))) return;
       const key = event.key.toLowerCase();
@@ -729,7 +765,7 @@ function App() {
     }
     window.addEventListener('keydown', shortcuts);
     return () => window.removeEventListener('keydown', shortcuts);
-  }, [choose, generate, exportGlb, frameModel, previewRemoval, repair, refinement, regionOpen, modeling, assistantOpen]);
+  }, [choose, generate, exportGlb, frameModel, previewRemoval, repair, refinement, regionOpen, faceOpen, modeling, assistantOpen]);
 
   const busy = Boolean(stage);
   const inputLocked = busy || importing;
@@ -867,7 +903,7 @@ function App() {
           </div>
         </div>
         <div className="viewport-stage">
-          <Viewport model={model} shading={shading} wireframe={wireframe} defects={overlay} frameRequest={frameRequest} onStats={setStats} onError={setViewError}/>
+          <Viewport model={model} shading={shading} wireframe={wireframe} pose={pose} defects={overlay} frameRequest={frameRequest} onStats={setStats} onError={setViewError}/>
           {viewportMessage && <p className={'viewport-message' + (viewError ? ' viewport-error' : '')}>{viewportMessage}</p>}
           {stats && <p className="viewport-hint">Drag to orbit · Scroll to zoom</p>}
         </div>
@@ -891,22 +927,37 @@ function App() {
             disabled={!canExport} onClick={() => exportGlb()}><ArrowDownToLine size={15} aria-hidden="true"/> {selected?.design?.recipe.kind === 'assembly.v1' ? 'Export flat GLB' : 'Export GLB'}</button>
           {selected?.design?.recipe.kind === 'assembly.v1' && <button className="full-width export primary"
             disabled={!canExport} onClick={() => exportGlb(true)}>Export assembly GLB</button>}
-          {selected && stats && <button className="full-width export" disabled={busy || cleaning} onClick={() => setRegionOpen(true)}>Edit region · 4 views</button>}
+          {selected && stats && (stats.joints ? <>
+            <h2>Pose preview · {stats.joints} joints</h2>
+            <PoseControls pose={pose} change={setPose}/>
+            <p className="field-hint">Export keeps the rest pose and skin weights. Use the original for mesh edits.</p>
+          </> : <>
+            <button className="full-width export" disabled={busy || cleaning} onClick={() => setRegionOpen(true)}>Edit region · 4 views</button>
+            {selected.skeuos?.quality?.texturePresent && <button className="full-width export" disabled={busy || cleaning} onClick={() => setFaceOpen(true)}>Align facial features</button>}
+            <button className="full-width export" disabled={busy || cleaning} onClick={() => setRefinement('rig')}>Preview character rig</button>
+            <p className="field-hint">For upright characters facing +Z with arms angled away from the body.</p>
+          </>)}
           {selected?.design && <button className="full-width export" disabled={inputLocked || cleaning || exporting}
             onClick={() => setModeling('revise')}>Revise recipe</button>}
+          {selected && stats && faceOpen && <FaceAlignment id={selected.id} front={generationReference?.path} choose={pickImage}
+            close={() => setFaceOpen(false)} saved={asset => {
+              setHistory(list => [asset, ...list]);
+              select(asset);
+              setNotice('Face sculpt saved as a separate model');
+            }}/>}
           {selected && stats && regionOpen && <RegionEditor asset={selected} front={generationReference?.path} choose={pickImage}
             close={() => setRegionOpen(false)} saved={asset => {
               setHistory(list => [asset, ...list]);
               select(asset);
               setNotice('Edited copy saved');
             }}/>}
-          {selected && stats && <MeshChecks key={selected.id} asset={selected} busy={cleaning || busy} preview={setPreviewRemoval}
+          {selected && stats && !stats.joints && <MeshChecks key={selected.id} asset={selected} busy={cleaning || busy} preview={setPreviewRemoval}
             overlay={overlay} setOverlay={setOverlay} repair={setRepair} reference={generationReference} refine={setRefinement} pickView={pickImage}/>}
           {selected && model && refinement && <RefinementPreview asset={selected} original={model} request={refinement}
             cancel={() => setRefinement(null)} onSaved={asset => {
               setHistory(list => [asset, ...list]);
               select(asset);
-              setNotice('Refined copy saved');
+              setNotice(refinement === 'rig' ? 'Rigged copy saved' : 'Refined copy saved');
             }}/>}
           {selected && model && repair && <RepairPreview asset={selected} original={model} request={repair} cancel={() => setRepair(null)}
             onSaved={asset => {

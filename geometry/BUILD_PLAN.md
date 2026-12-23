@@ -6,6 +6,12 @@ Research snapshot • 23 December 2026 • Windows desktop • Independent Rust 
 
 **Implemented in source.** The Skeuos CLI builds hollow rotational parts and inspects both local GLB layouts. Studio calls the same inspector before committing a new asset. Invalid position or index data aborts the save. Zero-area faces are reported without modifying geometry. Older assets remain readable without reports. Exporting a saved file still copies its original bytes.
 
+## Phase 9 implementation and acceptance
+
+The [facial detail study](FACIAL_DETAIL.md) covers the Phase 9.3 benchmark, prior work and proposed acceptance checks. [Phase 9.3a](PHASE9.md#phase-93a--align-facial-features) maps visible facial points to the unskinned mesh and measures independent check points in reference pixels. [Phase 9.3b](PHASE9.md#phase-93b--sculpt-a-neutral-face) adds a neutral sculpt with optional local subdivision and three-angle comparisons. Keep stylized shape, texture registration and expression testing separately measurable.
+
+The [rigging preview](PHASE9.md) supports manual joints and automatic A-pose fitting. Studio previews joint motion before saving. The benchmark measures elbow and knee distortion at three resolutions of one character. Next, test different characters and proportions, assess joint folds, and evaluate hand and face topology against landmarks.
+
 ## Phase 8 implementation and acceptance
 
 The [iteration evaluator](PHASE8.md) keeps the last accepted geometry, scores every camera against the same masks and stops on regression, invalid geometry, a plateau, the target or the host limit. A scripted stdio benchmark compares manual edits, automatic fitting and a combination on the same pair of synthetic references. Studio checks the expected checksum before staging a proposal. A separate approval is required to create an asset.

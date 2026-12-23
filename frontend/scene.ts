@@ -21,6 +21,7 @@ export function disposeModel(object: T.Object3D) {
   const textures = new Set<T.Texture>();
   object.traverse(node => {
     if (!(node instanceof T.Mesh)) return;
+    if (node instanceof T.SkinnedMesh) node.skeleton.dispose();
     geometries.add(node.geometry);
     for (const material of Array.isArray(node.material) ? node.material : [node.material]) {
       materials.add(material);

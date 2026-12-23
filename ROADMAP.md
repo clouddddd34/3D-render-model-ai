@@ -46,7 +46,9 @@ The Ultra character generated at 257³ with seed 42 remains the unchanged local 
 
 [Iterative creation](geometry/PHASE8.md) lets a compatible assistant plan, render, evaluate and revise within a host-limited budget. Studio also runs local fitting on supported profiles. The same-reference exercise improved the curved lock from 91.92% front and 90.49% side overlap after a manual edit to 95.61% and 95.77% after two fitting steps. The engine rejected a subsequent side regression and retained the earlier recipe. Saving requires a separate user action.
 
-Phase 9 will address character anatomy and rigging. Outline scores alone cannot judge facial features, fingers, joint placement or motion.
+## Phase 9 in progress
+
+[Phase 9.2](geometry/PHASE9.md) fits a 15-joint skeleton to supported A poses. Studio previews joint motion and saves a separate rigged model. The CLI also accepts manual joint placement. [Phase 9.3a](geometry/PHASE9.md#phase-93a--align-facial-features) adds editable face guides and a reference overlay following the [facial detail study](geometry/FACIAL_DETAIL.md). [Phase 9.3b](geometry/PHASE9.md#phase-93b--sculpt-a-neutral-face) uses those guides to sculpt a neutral face before rigging. Expression-ready surfaces, separate fingers and tests on more characters remain open.
 
 ## Longer-term direction
 

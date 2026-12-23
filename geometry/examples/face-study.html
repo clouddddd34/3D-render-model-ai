@@ -1,0 +1,78 @@
+﻿<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Skeuos · Facial detail study</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#10161c;color:#edf1f5;font:16px/1.5 system-ui,sans-serif}main{max-width:1220px;margin:auto;padding:3vw 24px}
+header,nav,.tools{display:flex;align-items:center;flex-wrap:wrap;gap:14px;justify-content:space-between}
+h1{font-size:clamp(25px,3.4vw,40px);letter-spacing:-.035em;margin:4px 0}
+small,th{color:#9adfc8;letter-spacing:.1em;text-transform:uppercase;font-size:12px}
+p,figcaption{color:#b5c4cf;margin:8px 0}nav{border-top:1px solid #34444e;margin:20px 0 14px;padding-top:16px}
+select,button{background:#24303b;border:1px solid #405160;color:inherit;font:inherit;border-radius:6px;padding:6px 10px}
+select{margin-left:6px}button,select,label,input{cursor:pointer}input{accent-color:#9adfc8}
+section{display:grid;gap:14px;grid-template-columns:repeat(3,1fr)}
+figure{margin:0;min-width:0}figure div{position:relative;aspect-ratio:1}
+img,svg{display:block;width:100%;height:100%;border-radius:8px}svg{position:absolute;inset:0;pointer-events:none}
+figcaption{font-size:14px}b{color:white}#color{cursor:crosshair}#info{font-size:14px;color:#a6e5cf}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{padding:10px 6px;text-align:right;border-bottom:1px solid #31404a}th:first-child,td:first-child{text-align:left}td[data-active=true]{color:#a6e5cf;background:#192e30}
+footer{margin:22px 0;font-size:14px;color:#b5c4cf}h2{font-size:20px;margin:22px 0 2px}
+@media(max-width:760px){section{grid-template-columns:1fr}figure{width:min(100%,420px);margin:auto}main{padding:18px}th{letter-spacing:0}td{font-size:14px}}
+</style>
+<main>
+<header><div><small>Skeuos &nbsp; / &nbsp; Phase 9.3</small><h1>Where does the facial detail come from?</h1></div></header>
+<p>Compare one character at three resolutions. Switch off the paint by looking at the center panel. Check the eyelids, the nose tip and the seam between the lips.</p>
+<nav>
+<div class="tools">
+<label>Mesh <select id="level"><option>Standard</option><option>High</option><option selected>Ultra</option></select></label>
+<label>View <select id="yaw"><option value="0">Front</option><option value="35">+35°</option><option value="-35">−35°</option></select></label>
+</div>
+<div class="tools">
+<label>Region <select id="region"><option value="-1">All</option><option value="0">Eye −X</option><option value="1">Eye +X</option><option value="2">Nose</option><option value="3">Mouth</option></select></label>
+<label><input id="boxes" type="checkbox" checked> Guides</label>
+</div></nav>
+<section>
+<figure><div><img id="color" alt="Projected base color"><svg viewBox="0 0 384 384"></svg></div><figcaption><b>01 &nbsp; Texture</b> · unlit, nearest texel</figcaption></figure>
+<figure><div><img id="clay" alt="Untextured face with side lighting"><svg viewBox="0 0 384 384"></svg></div><figcaption><b>02 &nbsp; Shape</b> · smooth normals</figcaption></figure>
+<figure><div><img id="wire" alt="Boundaries between visible triangles"><svg viewBox="0 0 384 384"></svg></div><figcaption><b>03 &nbsp; Mesh</b> · visible triangle edges</figcaption></figure>
+</section>
+<div class="tools"><span id="info" aria-live="polite"></span><button id="clear" type="button">Clear point</button></div>
+<h2>Front view measurements</h2>
+<p>Each cell shows visible triangles / distinct texture pixels in the same rectangular window.</p>
+<table><thead><tr><th>Window</th><th>Standard</th><th>High</th><th>Ultra</th></tr></thead><tbody></tbody></table>
+<footer>All views are renders of the existing mesh. Angled views supply no new reference information. The orange dot marks the most forward surface sample in the nose window. It is a depth measurement, not a verified landmark. The mint point is your temporary selection. Nothing is saved or transmitted.</footer>
+</main>
+<script>
+const data = /*DATA*/
+const el = id => document.getElementById(id)
+let point = null
+function show(){
+  const level = el('level').value.toLowerCase(), yaw = el('yaw').value, front = yaw === '0'
+  const selected = Number(el('region').value)
+  const {images,stats} = data[level]
+  el('region').disabled = el('boxes').disabled = !front
+  for(const layer of ['color','clay','wire']) el(layer).src = images[yaw+'-'+layer]
+  let overlay = ''
+  const [px,py] = stats[2].peak
+  if(front && el('boxes').checked) {
+    stats.forEach(({rect:[x,y,w,h]},i)=>{
+      if(selected < 0 || selected === i) overlay += '<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" fill="none" stroke="#caf8ed" stroke-dasharray="4 3"/>'
+    })
+    if(selected < 0 || selected === 2) overlay += '<circle cx="'+px+'" cy="'+py+'" r="3.5" fill="#ff9b40" stroke="#3d230b"/>'
+  }
+  if(point) overlay += '<circle cx="'+point[0]+'" cy="'+point[1]+'" r="4" fill="#79ffda" stroke="#164138"/>'
+  for(const svg of document.querySelectorAll('svg')) svg.innerHTML = overlay
+  el('info').textContent = point ? 'Selected pixel ('+point.join(', ')+')' + (front ? ' · Distance to nose depth peak '+Math.hypot(point[0]-px,point[1]-py).toFixed(1)+' px' : '') :
+    (front ? 'Click the painted nose to check its position against the depth peak across all three panels.' : 'Click the texture to compare a point. Measurement windows apply to the front view only.')
+  el('clear').disabled = !point
+  document.querySelector('tbody').innerHTML = stats.map(({label},i)=>'<tr><td>'+label+'</td>'+Object.keys(data).map(k=>{
+    const r=data[k].stats[i]
+    return '<td data-active="'+(k===level && (selected<0 || selected===i || !front))+'">'+r.triangles+' / '+r.texels+'</td>'
+  }).join('')+'</tr>').join('')
+}
+for(const id of ['level','yaw','region','boxes']) el(id).onchange=()=>{if(id==='level'||id==='yaw')point=null;show()}
+el('color').onclick=e=>{const b=e.target.getBoundingClientRect();point=[Math.floor(384*(e.clientX-b.left)/b.width),Math.floor(384*(e.clientY-b.top)/b.height)];show()}
+el('clear').onclick=()=>{point=null;show()}
+show()
+</script>
+</html>

@@ -14,6 +14,15 @@ Build **Skeuos**, our Rust geometry engine, as the shared quality layer for Stud
 
 ## Current status
 
+- **Phase 9.3b** adds [neutral face sculpting](geometry/PHASE9.md#phase-93b--sculpt-a-neutral-face) to Skeuos and Studio. The default Ultra sculpt adds 9,537 vertices while retaining the source texture and original UVs. The sculpted copy passed the head, elbow and knee pose checks after rigging. Depth is estimated from front guides. Blinks and mouth opening remain future work.
+- **Phase 9.3a** adds [facial alignment in Skeuos and Studio](geometry/PHASE9.md#phase-93a--align-facial-features). Studio saved an editable seven-anchor recipe and the CLI reproduced its projection and mesh contacts. The Ultra sample measured 1.30 reference pixels RMS on fitted anchors and a 6.66-pixel offset on the independent nose check.
+
+- **Phase 9.3 research** adds a [facial detail benchmark and viewer](geometry/FACIAL_DETAIL.md). One subdivision pass on Ultra increased the triangle count fourfold with less than 0.0001 pixel of depth change across 9,380 sampled facial pixels. The next proposed milestone is an editable seven-anchor registration preview. No facial geometry was changed.
+
+- **Phase 9.2** adds [automatic A-pose fitting and pose previews](geometry/PHASE9.md) to Studio, plus an editable skeleton through the Skeuos `fit-rig` command. The larger left/right 95th-percentile knee edge distortion fell from 46.15% to 31.98% on Ultra. Standard, High and Ultra use the same character. Test more characters before expanding pose support.
+
+- **Phase 9.1** adds [manual rigging and GLB export](geometry/PHASE9.md) to the Skeuos CLI. The Ultra fixture reopened in Three.js with 15 joints. Lowering the neck pivot from 0.62 to 0.58 resolved excess edge compression in the sampled face region. The character geometry is unchanged. Anatomy reconstruction is still open.
+
 - **Phase 8** adds [bounded iteration and local fitting](geometry/PHASE8.md). The guided lock exercise retained step 3 after step 4 reduced side overlap. A separate one-step test on the Ultra copy placed a lock against three shared views. Side overlap increased from 84.80% to 86.76% with front and rear unchanged. The library original remained byte-identical. These tests exercised the local MCP server with scripted requests.
 - **Phase 7.4 and 7.5** add [source-bound editing](geometry/PHASE7.md#edit-a-library-mesh), mesh subdivision, face extrusion and beveling, connected patch replacement and scripted solid attachment or cutting. The Studio and MCP tests verify deterministic replay. The local Ultra fixture retained its original embedded image across these operations. Geometry integration runs on CPU.
 - **Phase 7.3** adds a Studio MCP setup panel, explicit reference sharing, silhouette comparison and revisable assembly drafts. See the [visual test](geometry/PHASE7.md#phase-73--visual-guidance-for-assistants).

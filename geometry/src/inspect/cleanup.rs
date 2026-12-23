@@ -123,6 +123,10 @@ pub(super) fn pack(
         doc["bufferViews"][2]["byteLength"] = json!(img.len());
         packed.extend(img);
     }
+    encode(doc, packed)
+}
+
+pub(super) fn encode(mut doc: Value, mut packed: Vec<u8>) -> Check<Vec<u8>> {
     doc["buffers"][0]["byteLength"] = json!(packed.len());
     let mut metadata = serde_json::to_vec(&doc).map_err(|_| "Invalid output metadata")?;
     metadata.resize(metadata.len().next_multiple_of(4), b' ');

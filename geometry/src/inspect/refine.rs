@@ -3,6 +3,7 @@ use super::{Analysis, Check, cleanup, math::*, read, view};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 mod region;
+pub use region::face;
 pub(crate) use region::{assembly_views, construct};
 mod texture;
 pub use region::{Brush, Camera, Operation, Review, SharedReference, review};

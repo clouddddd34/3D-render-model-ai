@@ -1,4 +1,6 @@
 mod inspect;
+pub use inspect::Rig;
+pub use inspect::face;
 mod iteration;
 mod modeling;
 pub use iteration::{Iteration, IterationPlan, IterationReport};

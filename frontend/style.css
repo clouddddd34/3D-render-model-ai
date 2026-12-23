@@ -264,6 +264,9 @@ strong { font-weight: 600; }
 .repair-preview .edge-key { position: absolute; bottom: 4px; left: 10px; padding: 4px 8px; background: #161616dc; border-radius: 4px; pointer-events: none; }
 .repair-controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .repair-controls h2 { margin-right: auto; }
+.pose-controls { margin: 10px 0; }
+.pose-controls input[type="range"] { flex: 1 1 96px; min-width: 76px; accent-color: var(--accent); }
+.pose-controls output { min-width: 3em; font-variant-numeric: tabular-nums; }
 .repair-preview table { width: 100%; text-align: right; font-variant-numeric: tabular-nums; font-size: 12px; border-collapse: collapse; }
 .repair-preview th:first-child { text-align: left; }
 .repair-preview th, .repair-preview td { padding: 4px 0; }
@@ -406,3 +409,26 @@ strong { font-weight: 600; }
 
 .modeling label.fit-demo input[type="checkbox"] { width: 15px; height: 15px; flex: 0 0 auto; margin: 0; }
 .modeling .fit-history td:first-child { white-space: nowrap; }
+
+.face-dialog { width: min(1150px, 97vw); max-height: 97vh; overflow-y: auto; padding: 12px; }
+.face-layout { display: grid; grid-template-columns: 1fr 1fr 196px; gap: 12px; margin: 6px auto; max-width: calc(2 * clamp(245px, 100vh - 204px, 455px) + 220px); }
+.face-tools { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-height: 32px; }
+.face-tools label { display: flex; align-items: center; gap: 4px; }
+.face-tools input { accent-color: var(--accent); margin: 0; }
+.face-tools input[type=range] { flex: 1; min-width: 65px; }
+.face-map { display: block; width: 100%; aspect-ratio: 1; margin-top: 4px; background: #1a212b; cursor: crosshair; border-radius: 4px; }
+.face-guides { overflow: auto; max-height: clamp(281px, 100vh - 168px, 491px); }
+.face-guides small { display: block; padding: 3px 0; }
+.face-guides button { width: 100%; display: flex; justify-content: space-between; font-size: 12px; min-height: 22px; padding: 2px 6px; }
+.face-guides span { font-variant-numeric: tabular-nums; }
+.face-dialog footer { align-items: center; margin-top: 6px; }
+.face-dialog footer div { margin-right: auto; }
+.face-dialog [role=alert] { color: var(--error); }
+.sculpt-layout h3 { font-size: 13px; font-weight: 500; margin: 6px 0; }
+.sculpt-layout .face-map { cursor: default; }
+.sculpt-empty { display: grid; place-items: center; color: var(--secondary); }
+.sculpt-options { display: grid; gap: 6px; align-content: center; padding-left: 4px; }
+.sculpt-options label { display: grid; gap: 3px; }
+.sculpt-options span { display: flex; justify-content: space-between; text-transform: capitalize; }
+.sculpt-options input { margin: 0; width: 100%; accent-color: var(--accent); }
+.sculpt-options output { font-variant-numeric: tabular-nums; }

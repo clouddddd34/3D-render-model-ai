@@ -2,6 +2,10 @@
 
 Skeuos is the shared Rust geometry engine in Creator3D Studio. The crate and executable are named `skeuos`. The source stays in `geometry/`.
 
+## Phase 9 character tools
+
+[Align and sculpt a neutral face](PHASE9.md) on an unrigged model, then fit a body rig and check its poses in Studio.
+
 ## Phase 8 iterative creation
 
 [Run a bounded comparison](PHASE8.md) through MCP or fit a profile locally in Studio. Each attempt is evaluated against every shared view. Stop on regression and replay the retained recipe before saving.

@@ -392,6 +392,89 @@ mod asset_tests {
     use super::*;
 
     #[test]
+    #[ignore = "requires the local Ultra model and front image"]
+    fn face_sculpt_commits_the_preview_once_without_replacing_the_source() {
+        let root = Path::new("../output/Skeuos-Phase5/examples");
+        let original = fs::read(root.join("ultra.glb")).unwrap();
+        let image = fs::read(root.join("character-front-reference.png")).unwrap();
+        let guides: skeuos::face::Guides =
+            serde_json::from_slice(include_bytes!("../../geometry/examples/ultra-face.json"))
+                .unwrap();
+        let sculpt = guides
+            .sculpt(&original, &image, Default::default())
+            .unwrap();
+        let folder = tempfile::tempdir().unwrap();
+        let dir = folder.path();
+        let job = tempfile::tempdir_in(dir).unwrap();
+        fs::write(job.path().join("model.glb"), &original).unwrap();
+        let source = commit_asset(job, dir, "Ultra".into()).unwrap();
+        let store = Arc::new(Mutex::new(Some(Refinement {
+            ticket: "face".into(),
+            name: String::new(),
+            scene: None,
+            design: None,
+            bytes: vec![],
+        })));
+        stage_bytes(
+            &store,
+            "face".into(),
+            "Ultra (face sculpt)".into(),
+            sculpt.bytes.clone(),
+        )
+        .unwrap();
+        assert!(commit_preview(&store, "expired", dir).is_err());
+        let copy = commit_preview(&store, "face", dir).unwrap();
+        assert!(commit_preview(&store, "face", dir).is_err());
+        assert_ne!(copy.id, source.id);
+        assert!(fs::read(dir.join(copy.id.to_string()).join("model.glb")).unwrap() == sculpt.bytes);
+        assert!(fs::read(dir.join(source.id.to_string()).join("model.glb")).unwrap() == original);
+    }
+
+    #[test]
+    fn rig_preview_saves_exactly_once_and_preserves_the_unskinned_asset() {
+        let folder = tempfile::tempdir().unwrap();
+        let dir = folder.path();
+        let job = tempfile::tempdir_in(dir).unwrap();
+        let source = skeuos::Mesh {
+            positions: vec![[-1., 0., 0.], [0., 1., 0.], [1., 0., 0.]],
+            triangles: vec![[0, 1, 2]],
+        }
+        .glb();
+        fs::write(job.path().join("model.glb"), &source).unwrap();
+        let original = commit_asset(job, dir, "arm".into()).unwrap();
+        let rig: skeuos::Rig = serde_json::from_value(serde_json::json!({
+            "source":skeuos::checksum(&source), "blend":0.05,
+            "bones":[
+                {"name":"arm","start":[-1,0,0],"end":[0,0,0]},
+                {"name":"hand","parent":0,"start":[0,0,0],"end":[1,0,0]}
+            ]
+        }))
+        .unwrap();
+        let bytes = rig.bind(&source).unwrap();
+        let store = Arc::new(Mutex::new(Some(Refinement {
+            ticket: "rig".into(),
+            design: None,
+            scene: None,
+            name: String::new(),
+            bytes: vec![],
+        })));
+        assert!(stage_copy(&store, "expired".into(), "old".into(), bytes.clone()).is_err());
+        stage_copy(&store, "rig".into(), "arm (rigged)".into(), bytes.clone()).unwrap();
+        assert_eq!(fs::read_dir(dir).unwrap().count(), 1);
+        let saved = commit_preview(&store, "rig", dir).unwrap();
+        assert!(commit_preview(&store, "rig", dir).is_err());
+        assert_ne!(saved.id, original.id);
+        assert_eq!(
+            fs::read(dir.join(original.id.to_string()).join("model.glb")).unwrap(),
+            source
+        );
+        assert_eq!(
+            fs::read(dir.join(saved.id.to_string()).join("model.glb")).unwrap(),
+            bytes
+        );
+    }
+
+    #[test]
     fn mesh_recipe_matches_assistant_and_rejects_invalid_or_read_only_saves() {
         let folder = tempfile::tempdir().unwrap();
         let dir = folder.path();
@@ -1091,6 +1174,158 @@ async fn review_region(
 }
 
 #[tauri::command]
+async fn face_views(
+    app: AppHandle,
+    id: String,
+    crop: skeuos::face::Crop,
+) -> StudioResult<skeuos::face::Views> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let bytes = fs::read(asset_dir(&app, &id)?.join("model.glb")).map_err(message)?;
+        skeuos::face::views(&bytes, crop).map_err(message)
+    })
+    .await
+    .map_err(message)?
+}
+
+#[tauri::command]
+async fn face_reference(path: String) -> StudioResult<skeuos::face::Reference> {
+    tauri::async_runtime::spawn_blocking(move || {
+        skeuos::face::reference(&read_image_bytes(input_path(&path)?)?).map_err(message)
+    })
+    .await
+    .map_err(message)?
+}
+
+fn guide_path(path: &str) -> StudioResult<&Path> {
+    let path = Path::new(path);
+    if !path.is_absolute()
+        || !path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
+    {
+        return Err("Choose a .json file for face guides.".into());
+    }
+    Ok(path)
+}
+
+#[tauri::command]
+fn read_face_guides(path: String) -> StudioResult<skeuos::face::Guides> {
+    let file = fs::File::open(guide_path(&path)?).map_err(message)?;
+    let mut bytes = Vec::new();
+    file.take(65537).read_to_end(&mut bytes).map_err(message)?;
+    if bytes.len() > 65536 {
+        return Err("Face guide files must be 64 KiB or smaller.".into());
+    }
+    serde_json::from_slice(&bytes).map_err(message)
+}
+
+#[tauri::command]
+async fn align_face(
+    app: AppHandle,
+    id: String,
+    path: String,
+    guides: skeuos::face::Guides,
+    destination: Option<String>,
+) -> StudioResult<skeuos::face::Alignment> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let bytes = fs::read(asset_dir(&app, &id)?.join("model.glb")).map_err(message)?;
+        let image = read_image_bytes(input_path(&path)?)?;
+        let result = guides.align(&bytes, &image).map_err(message)?;
+        if let Some(dest) = destination {
+            let path = guide_path(&dest)?;
+            let mut temp =
+                tempfile::NamedTempFile::new_in(path.parent().ok_or("Invalid destination")?)
+                    .map_err(message)?;
+            serde_json::to_writer_pretty(&mut temp, &guides).map_err(message)?;
+            temp.persist_noclobber(path)
+                .map_err(|e| format!("Choose a new guide filename. {e}"))?;
+        }
+        Ok(result)
+    })
+    .await
+    .map_err(message)?
+}
+
+#[tauri::command]
+async fn preview_face_sculpt(
+    app: AppHandle,
+    id: String,
+    path: String,
+    guides: skeuos::face::Guides,
+    settings: skeuos::face::Relief,
+    ticket: String,
+    store: State<'_, PreviewStore>,
+) -> StudioResult<skeuos::face::Sculpt> {
+    let store = store.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = asset_dir(&app, &id)?;
+        let src: Asset =
+            serde_json::from_slice(&fs::read(dir.join("asset.json")).map_err(message)?)
+                .map_err(message)?;
+        let original = fs::read(dir.join("model.glb")).map_err(message)?;
+        let reference = read_image_bytes(input_path(&path)?)?;
+        let mut result = guides
+            .sculpt(&original, &reference, settings)
+            .map_err(message)?;
+        stage_bytes(
+            &store,
+            ticket,
+            format!("{} (face sculpt)", src.name),
+            std::mem::take(&mut result.bytes),
+        )?;
+        Ok(result)
+    })
+    .await
+    .map_err(message)?
+}
+
+#[tauri::command]
+async fn save_face_sculpt(
+    app: AppHandle,
+    id: String,
+    path: String,
+    guides: skeuos::face::Guides,
+    ticket: String,
+    store: State<'_, PreviewStore>,
+) -> StudioResult<Asset> {
+    let store = store.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let original = fs::read(asset_dir(&app, &id)?.join("model.glb")).map_err(message)?;
+        let reference = read_image_bytes(input_path(&path)?)?;
+        if skeuos::checksum(&original) != guides.source
+            || skeuos::checksum(&reference) != guides.reference
+        {
+            return Err("The model or reference changed. Reopen the face preview.".into());
+        }
+        commit_preview(&store, &ticket, &assets_dir(&app)?)
+    })
+    .await
+    .map_err(message)?
+}
+
+#[tauri::command]
+async fn preview_rig(
+    app: AppHandle,
+    id: String,
+    ticket: String,
+    store: State<'_, PreviewStore>,
+) -> StudioResult<Response> {
+    let store = store.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = asset_dir(&app, &id)?;
+        let src: Asset =
+            serde_json::from_slice(&fs::read(dir.join("asset.json")).map_err(message)?)
+                .map_err(message)?;
+        let original = fs::read(dir.join("model.glb")).map_err(message)?;
+        let rig = skeuos::Rig::fit(&original).map_err(message)?;
+        let bytes = rig.bind(&original).map_err(message)?;
+        stage_copy(&store, ticket, format!("{} (rigged)", src.name), bytes)
+    })
+    .await
+    .map_err(message)?
+}
+
+#[tauri::command]
 async fn preview_refinement(
     app: AppHandle,
     id: String,
@@ -1125,22 +1360,41 @@ async fn preview_refinement(
             .collect();
         let bytes = skeuos::refine_with_views(&original, options, image.as_deref(), &views)
             .map_err(message)?;
-        let mut state = store.lock().map_err(message)?;
-        if state.as_ref().is_some_and(|item| item.ticket == ticket) {
-            *state = Some(Refinement {
-                ticket,
-                name: format!("{} (refined)", src.name),
-                scene: None,
-                design: None,
-                bytes: bytes.clone(),
-            });
-        } else {
-            return Err("Preview cancelled.".into());
-        }
-        Ok(Response::new(bytes))
+        stage_copy(&store, ticket, format!("{} (refined)", src.name), bytes)
     })
     .await
     .map_err(message)?
+}
+
+fn stage_copy(
+    store: &PreviewStore,
+    ticket: String,
+    name: String,
+    bytes: Vec<u8>,
+) -> StudioResult<Response> {
+    stage_bytes(store, ticket, name, bytes.clone())?;
+    Ok(Response::new(bytes))
+}
+
+fn stage_bytes(
+    store: &PreviewStore,
+    ticket: String,
+    name: String,
+    bytes: Vec<u8>,
+) -> StudioResult<()> {
+    let mut state = store.lock().map_err(message)?;
+    if state.as_ref().is_some_and(|item| item.ticket == ticket) {
+        *state = Some(Refinement {
+            ticket,
+            name,
+            scene: None,
+            design: None,
+            bytes,
+        });
+    } else {
+        return Err("Preview cancelled.".into());
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -1238,6 +1492,13 @@ fn main() {
             preview_cleanup,
             refinement_session,
             preview_refinement,
+            preview_rig,
+            face_views,
+            face_reference,
+            read_face_guides,
+            align_face,
+            preview_face_sculpt,
+            save_face_sculpt,
             review_region,
             preview_design,
             score_iteration,
