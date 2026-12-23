@@ -28,6 +28,15 @@ struct Asset {
     bytes: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     skeuos: Option<skeuos::MeshReport>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    design: Option<Design>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Design {
+    recipe: skeuos::Recipe,
+    source_id: Option<Uuid>,
 }
 
 #[derive(Clone, Serialize)]
@@ -89,6 +98,35 @@ fn input_path(path: &str) -> StudioResult<&Path> {
 }
 
 #[tauri::command]
+fn assistant_paths(app: AppHandle, id: Option<String>) -> StudioResult<serde_json::Value> {
+    let exe = std::env::current_exe()
+        .map_err(message)?
+        .with_file_name("skeuos.exe");
+    if !exe.is_file() {
+        return Err("Place skeuos.exe beside Creator3D Studio to use the assistant tools.".into());
+    }
+    let model = id
+        .map(|value| asset_dir(&app, &value).map(|dir| dir.join("model.glb")))
+        .transpose()?;
+    Ok(serde_json::json!({"command":exe,"model":model}))
+}
+
+#[tauri::command]
+async fn check_shared_image(path: String, sheet: bool) -> StudioResult<usize> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let bytes = read_image_bytes(input_path(&path)?)?;
+        if bytes.len() > 16 * 1024 * 1024 {
+            return Err("Choose a reference up to 16 MiB.".into());
+        }
+        skeuos::SharedReference::load(&bytes, skeuos::Camera::Front, sheet)
+            .map(|images| images.len())
+            .map_err(message)
+    })
+    .await
+    .map_err(message)?
+}
+
+#[tauri::command]
 fn read_reference(path: String) -> StudioResult<Response> {
     read_image_bytes(input_path(&path)?).map(Response::new)
 }
@@ -112,7 +150,12 @@ fn read_model(app: AppHandle, id: String) -> StudioResult<Response> {
 }
 
 #[tauri::command]
-fn export_model(app: AppHandle, id: String, destination: String) -> StudioResult<()> {
+fn export_model(
+    app: AppHandle,
+    id: String,
+    destination: String,
+    assembly: Option<bool>,
+) -> StudioResult<()> {
     let path = Path::new(&destination);
     if !path.is_absolute()
         || !path
@@ -121,7 +164,12 @@ fn export_model(app: AppHandle, id: String, destination: String) -> StudioResult
     {
         return Err("Choose a .glb filename.".into());
     }
-    let mut input = fs::File::open(asset_dir(&app, &id)?.join("model.glb")).map_err(message)?;
+    let filename = if assembly.unwrap_or(false) {
+        "assembly.glb"
+    } else {
+        "model.glb"
+    };
+    let mut input = fs::File::open(asset_dir(&app, &id)?.join(filename)).map_err(message)?;
     let mut output = tempfile::NamedTempFile::new_in(path.parent().ok_or("Invalid destination")?)
         .map_err(message)?;
     io::copy(&mut input, &mut output).map_err(message)?;
@@ -307,6 +355,15 @@ fn run_generator(
 }
 
 fn commit_asset(job: tempfile::TempDir, dir: &Path, name: String) -> StudioResult<Asset> {
+    commit_design(job, dir, name, None)
+}
+
+fn commit_design(
+    job: tempfile::TempDir,
+    dir: &Path,
+    name: String,
+    design: Option<Design>,
+) -> StudioResult<Asset> {
     let model = fs::read(job.path().join("model.glb")).map_err(message)?;
     let report =
         skeuos::inspect_glb(&model).map_err(|e| format!("Skeuos mesh check failed: {e}"))?;
@@ -319,6 +376,7 @@ fn commit_asset(job: tempfile::TempDir, dir: &Path, name: String) -> StudioResul
             .as_millis() as u64,
         bytes: model.len() as u64,
         skeuos: Some(report),
+        design,
     };
     fs::write(
         job.path().join("asset.json"),
@@ -332,6 +390,121 @@ fn commit_asset(job: tempfile::TempDir, dir: &Path, name: String) -> StudioResul
 #[cfg(test)]
 mod asset_tests {
     use super::*;
+
+    #[test]
+    fn mesh_recipe_matches_assistant_and_rejects_invalid_or_read_only_saves() {
+        let folder = tempfile::tempdir().unwrap();
+        let dir = folder.path();
+        let id = Uuid::new_v4();
+        let path = dir.join(id.to_string());
+        fs::create_dir(&path).unwrap();
+        let source: skeuos::Recipe =
+            serde_json::from_str(include_str!("../../geometry/examples/lock.json")).unwrap();
+        let bytes = source.preview(None).unwrap().bytes;
+        fs::write(path.join("model.glb"), &bytes).unwrap();
+        let store = Arc::new(Mutex::new(Some(Refinement {
+            ticket: "edit".into(),
+            design: None,
+            scene: None,
+            name: String::new(),
+            bytes: vec![],
+        })));
+        let design = |edits| Design {
+            recipe: skeuos::Recipe::Mesh {
+                source: skeuos::checksum(&bytes),
+                edits,
+            },
+            source_id: Some(id),
+        };
+        let stage = |request| stage_design(dir, &store, "edit".into(), request);
+        let valid = || design(vec![skeuos::MeshEdit::Subdivide { levels: 1 }]);
+        let expected = valid().recipe.preview(Some(&bytes)).unwrap();
+        stage(valid()).unwrap();
+        assert!(stage(design(vec![skeuos::MeshEdit::Subdivide { levels: 20 }])).is_err());
+        assert!(commit_preview(&store, "edit", dir).is_err());
+        assert!(
+            stage(design(vec![skeuos::MeshEdit::Inspect]))
+                .unwrap()
+                .read_only
+        );
+        assert!(commit_preview(&store, "edit", dir).is_err());
+        let preview = stage(valid()).unwrap();
+        assert_eq!(preview.images, expected.images);
+        assert_eq!(preview.checksum, expected.checksum);
+        let copy = commit_preview(&store, "edit", dir).unwrap();
+        assert_ne!(copy.id, id);
+        assert_eq!(
+            fs::read(dir.join(copy.id.to_string()).join("model.glb")).unwrap(),
+            expected.bytes
+        );
+        assert_eq!(fs::read(path.join("model.glb")).unwrap(), bytes);
+        assert!(commit_preview(&store, "edit", dir).is_err());
+    }
+
+    #[test]
+    fn assembly_keeps_a_separate_named_export() {
+        let folder = tempfile::tempdir().unwrap();
+        let dir = folder.path();
+        let store = Arc::new(Mutex::new(Some(Refinement {
+            ticket: "mount".into(),
+            design: None,
+            scene: None,
+            name: String::new(),
+            bytes: Vec::new(),
+        })));
+        let recipe =
+            serde_json::from_str(include_str!("../../geometry/examples/bracket.json")).unwrap();
+        let preview = stage_design(
+            dir,
+            &store,
+            "mount".into(),
+            Design {
+                recipe,
+                source_id: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(preview.parts.len(), 5);
+        let asset = commit_preview(&store, "mount", dir).unwrap();
+        let path = dir.join(asset.id.to_string());
+        let restored: Asset =
+            serde_json::from_slice(&fs::read(path.join("asset.json")).unwrap()).unwrap();
+        let replay = restored.design.unwrap().recipe.preview(None).unwrap();
+        assert_eq!(fs::read(path.join("model.glb")).unwrap(), replay.bytes);
+        assert_eq!(
+            fs::read(path.join("assembly.glb")).unwrap(),
+            replay.scene.unwrap()
+        );
+    }
+
+    #[test]
+    fn saved_design_reopens_with_identical_geometry() {
+        let folder = tempfile::tempdir().unwrap();
+        let dir = folder.path();
+        let store = Arc::new(Mutex::new(Some(Refinement {
+            ticket: "part".into(),
+            scene: None,
+            design: None,
+            name: String::new(),
+            bytes: Vec::new(),
+        })));
+        let recipe: skeuos::Recipe =
+            serde_json::from_str(include_str!("../../geometry/examples/lock.json")).unwrap();
+        let design = Design {
+            recipe,
+            source_id: None,
+        };
+        let preview = stage_design(dir, &store, "part".into(), design).unwrap();
+        assert_eq!(fs::read_dir(dir).unwrap().count(), 0);
+        let asset = commit_preview(&store, "part", dir).unwrap();
+        let path = dir.join(asset.id.to_string());
+        let restored: Asset =
+            serde_json::from_slice(&fs::read(path.join("asset.json")).unwrap()).unwrap();
+        let replay = restored.design.unwrap().recipe.preview(None).unwrap();
+        assert_eq!(preview.checksum, replay.checksum);
+        assert_eq!(replay.bytes, fs::read(path.join("model.glb")).unwrap());
+        assert!(commit_preview(&store, "part", dir).is_err());
+    }
 
     #[test]
     fn region_ticket_commits_exactly_once_to_a_separate_asset() {
@@ -355,6 +528,8 @@ mod asset_tests {
             .unwrap();
         let store = Arc::new(Mutex::new(Some(Refinement {
             ticket: "active".into(),
+            scene: None,
+            design: None,
             name: "collar (region)".into(),
             bytes: candidate.clone(),
         })));
@@ -590,6 +765,8 @@ async fn edit_reference(
 
 struct Refinement {
     ticket: String,
+    design: Option<Design>,
+    scene: Option<Vec<u8>>,
     name: String,
     bytes: Vec<u8>,
 }
@@ -613,6 +790,79 @@ struct RegionRequest {
     operation: skeuos::Operation,
     strength: f64,
     references: Vec<OutlineReference>,
+}
+
+fn stage_design(
+    dir: &Path,
+    store: &PreviewStore,
+    ticket: String,
+    mut design: Design,
+) -> StudioResult<skeuos::ModelPreview> {
+    // Invalidate the previous candidate even if a new recipe fails validation.
+    {
+        let mut state = store.lock().map_err(message)?;
+        let session = state
+            .as_mut()
+            .filter(|s| s.ticket == ticket)
+            .ok_or("Preview cancelled.")?;
+        session.bytes.clear();
+        session.scene = None;
+        session.design = None;
+    }
+    let source = match (&design.recipe, design.source_id) {
+        (skeuos::Recipe::Extrude { .. } | skeuos::Recipe::Assembly { .. }, None) => None,
+        (skeuos::Recipe::Region { .. } | skeuos::Recipe::Mesh { .. }, Some(id)) => Some(
+            fs::read(dir.join(id.to_string()).join("model.glb"))
+                .map_err(|_| "Original library model unavailable.")?,
+        ),
+        _ => return Err("Select the original model for mesh and region edits.".into()),
+    };
+    // Only the read-only picker may request a fresh source fingerprint.
+    if let (
+        skeuos::Recipe::Mesh {
+            source: hash,
+            edits,
+        },
+        Some(original),
+    ) = (&mut design.recipe, &source)
+    {
+        if hash.is_empty() && matches!(edits.as_slice(), [skeuos::MeshEdit::Inspect]) {
+            *hash = skeuos::checksum(original);
+        }
+    }
+    let mut preview = design.recipe.preview(source.as_deref()).map_err(message)?;
+    let mut state = store.lock().map_err(message)?;
+    let session = state
+        .as_mut()
+        .filter(|s| s.ticket == ticket)
+        .ok_or("Preview cancelled.")?;
+    session.name = match &design.recipe {
+        skeuos::Recipe::Extrude { sections, .. } => {
+            format!("Skeuos part · {} sections", sections.len())
+        }
+        skeuos::Recipe::Mesh { .. } => "Skeuos mesh edit".into(),
+        skeuos::Recipe::Region { .. } => "Skeuos region edit".into(),
+        skeuos::Recipe::Assembly { output, .. } => format!("Skeuos · {output}"),
+    };
+    session.bytes = std::mem::take(&mut preview.bytes);
+    session.scene = preview.scene.take();
+    session.design = Some(design);
+    Ok(preview)
+}
+
+#[tauri::command]
+async fn preview_design(
+    app: AppHandle,
+    ticket: String,
+    design: Design,
+    store: State<'_, PreviewStore>,
+) -> StudioResult<skeuos::ModelPreview> {
+    let store = store.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        stage_design(&assets_dir(&app)?, &store, ticket, design)
+    })
+    .await
+    .map_err(message)?
 }
 
 #[tauri::command]
@@ -658,6 +908,15 @@ async fn review_region(
                 .as_mut()
                 .filter(|s| s.ticket == ticket)
                 .ok_or("Preview cancelled.")?;
+            session.design = request
+                .brush
+                .and_then(|brush| {
+                    skeuos::Recipe::region(&original, brush, request.operation, request.strength)
+                })
+                .map(|recipe| Design {
+                    recipe,
+                    source_id: Some(src.id),
+                });
             session.name = format!("{} (region)", src.name);
             session.bytes = bytes;
         }
@@ -707,6 +966,8 @@ async fn preview_refinement(
             *state = Some(Refinement {
                 ticket,
                 name: format!("{} (refined)", src.name),
+                scene: None,
+                design: None,
                 bytes: bytes.clone(),
             });
         } else {
@@ -729,6 +990,8 @@ fn refinement_session(
         *state = Some(Refinement {
             ticket,
             name: String::new(),
+            scene: None,
+            design: None,
             bytes: Vec::new(),
         });
     } else if state.as_ref().is_some_and(|item| item.ticket == ticket) {
@@ -745,7 +1008,10 @@ fn commit_preview(store: &PreviewStore, ticket: &str, dir: &Path) -> StudioResul
         .ok_or("Preview expired. Open a new preview.")?;
     let job = tempfile::tempdir_in(dir).map_err(message)?;
     fs::write(job.path().join("model.glb"), current.bytes).map_err(message)?;
-    commit_asset(job, dir, current.name)
+    if let Some(bytes) = current.scene {
+        fs::write(job.path().join("assembly.glb"), bytes).map_err(message)?;
+    }
+    commit_design(job, dir, current.name, current.design)
 }
 
 #[tauri::command]
@@ -797,6 +1063,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             list_assets,
             read_reference,
+            assistant_paths,
+            check_shared_image,
             image_editor_available,
             edit_reference,
             read_model,
@@ -807,6 +1075,7 @@ fn main() {
             refinement_session,
             preview_refinement,
             review_region,
+            preview_design,
             save_refinement,
             clean_model,
             generate,

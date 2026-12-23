@@ -167,6 +167,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "boolmesh"
+version = "0.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4f785094b038622ef6fd5865a00570e68394731d56ac1c44b6447287f4e21ef8"
+dependencies = [
+ "glam",
+]
+
+[[package]]
 name = "brotli"
 version = "9.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1137,6 +1146,12 @@ dependencies = [
  "system-deps",
  "winapi",
 ]
+
+[[package]]
+name = "glam"
+version = "0.32.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f70749695b063ecbf6b62949ccccde2e733ec3ecbbd71d467dca4e5c6c97cca0"
 
 [[package]]
 name = "glib"
@@ -3135,6 +3150,8 @@ name = "skeuos"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
+ "boolmesh",
+ "crc32fast",
  "image",
  "serde",
  "serde_json",

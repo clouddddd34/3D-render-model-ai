@@ -7,6 +7,8 @@ description = "CPU mesh inspection, repair and texture refinement for Creator3D 
 publish = false
 
 [dependencies]
+boolmesh = "=0.2.3"
+crc32fast = "1"
 base64 = "0.23.1"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 serde = { version = "1", features = ["derive"] }

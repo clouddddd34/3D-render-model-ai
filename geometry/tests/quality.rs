@@ -490,3 +490,16 @@ fn local_edit_keeps_uv_seams_texture_and_untouched_records() {
     assert_eq!(&after[216..256], &data[216..256]);
     assert_eq!(&after[280..], &data[280..]);
 }
+
+#[test]
+fn subdivision_keeps_texture_and_distinct_uv_charts() {
+    let (doc, bin) = fixture();
+    let src = encode(&doc, &bin);
+    let r:skeuos::Recipe=serde_json::from_value(json!({"kind":"mesh.v1","source":skeuos::checksum(&src),"edits":[{"op":"subdivide","levels":1}]})).unwrap();
+    let p = r.preview(Some(&src)).unwrap();
+    assert_eq!((p.inspection.vertices, p.inspection.triangles), (18, 12));
+    let q = p.inspection.quality.unwrap();
+    assert_eq!((q.components, q.boundary_edges), (2, 14));
+    assert!(q.texture_present && q.texture_issue.is_none());
+    assert!(p.bytes.ends_with(b"\x89PNG\r\n\x1a\n"));
+}

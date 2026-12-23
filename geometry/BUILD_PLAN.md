@@ -6,11 +6,15 @@ Research snapshot • 23 December 2026 • Windows desktop • Independent Rust 
 
 **Implemented in source.** The Skeuos CLI builds hollow rotational parts and inspects both local GLB layouts. Studio calls the same inspector before committing a new asset. Invalid position or index data aborts the save. Zero-area faces are reported without modifying geometry. Older assets remain readable without reports. Exporting a saved file still copies its original bytes.
 
+## Phase 7 implementation and acceptance
+
+Studio, the CLI and the MCP adapter call the same Rust recipe evaluator. [Phase 7](PHASE7.md) covers dimensioned modeling, grouped assemblies, reference-guided revisions and integration with a selected source. A recipe can contain up to eight mesh edits. The acceptance tests check deterministic renders and saved GLB bytes, preservation of the source, and rejection of invalid or read-only saves. Phase 8 will address assistant-led iteration with limits on revisions.
+
 ## Phase 6 implementation and next tests
 
 The [region editor](PHASE6.md) shares four-view rendering, selection, fitting and edit validation across Studio and MCP. Its first release uses a single connected brush. The reference fitting pass can shift outlines and the hair and anatomy brushes can refine existing detail. They cannot infer hidden topology.
 
-Before more autonomous modeling, test repeated edits on UV seams and thin geometry, expose a replayable selection recipe, and compare edits on identical snapshots from Studio and MCP. Keep the original, require explicit saves and reject expired previews. Track character reconstruction separately from sculpting on the [product roadmap](../ROADMAP.md).
+Extend repeat-edit tests to more UV seams and thin geometry. Keep the original, require explicit saves and reject expired previews. Track character reconstruction separately from sculpting on the [product roadmap](../ROADMAP.md).
 
 ## What the research changes
 

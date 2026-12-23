@@ -6,7 +6,11 @@ use image::{Rgb, RgbImage};
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
+mod construct;
+pub(crate) use construct::construct;
+mod reference;
 mod sculpt;
+pub use reference::SharedReference;
 const SIZE: usize = 384;
 const CAMERAS: [Camera; 4] = [
     Camera::Front,
@@ -176,6 +180,54 @@ fn raster(
         }
     }
     Ok(hits)
+}
+
+// Reuse the depth buffer for dimensioned parts. Flat normals preserve sharp corners.
+pub(crate) fn assembly_views(bytes: &[u8], colors: &[[u8; 3]]) -> Check<Vec<String>> {
+    use boolmesh::{Mat3, Vec3};
+    let src = read(bytes)?;
+    let front = Mat3::IDENTITY;
+    let side = Mat3::from_rotation_y(-std::f64::consts::FRAC_PI_2);
+    let top = Mat3::from_rotation_x(std::f64::consts::FRAC_PI_2);
+    let iso = Mat3::from_rotation_x(0.48) * Mat3::from_rotation_y(-0.63);
+    [iso, front, side, top]
+        .into_iter()
+        .map(|rotation| {
+            let points: Vec<_> = src
+                .points
+                .iter()
+                .map(|p| {
+                    (rotation * Vec3::from_array(p.map(f64::from)))
+                        .as_vec3()
+                        .to_array()
+                })
+                .collect();
+            let frame = Frame::new(&points)?;
+            let shades: Vec<_> = src
+                .faces
+                .iter()
+                .zip(colors)
+                .map(|(&f, c)| {
+                    let n = Vec3::from_array(normal(&points, f))
+                        .normalize_or_zero()
+                        .to_array();
+                    let brightness = 0.39 + 0.61 * dot(n, [-0.38, 0.65, 0.65]).clamp(0., 1.);
+                    Rgb(c.map(|v| (v as f64 * brightness) as u8))
+                })
+                .collect();
+            let mut image = RgbImage::from_pixel(SIZE as u32, SIZE as u32, Rgb([24, 29, 39]));
+            for (pixel, h) in
+                image
+                    .pixels_mut()
+                    .zip(raster(&src, &points, &frame, Camera::Front, None)?)
+            {
+                if h.face != usize::MAX {
+                    *pixel = shades[h.face];
+                }
+            }
+            Ok(STANDARD.encode(texture::encode(&image)?))
+        })
+        .collect()
 }
 
 fn render(src: &Analysis, points: &[[f32; 3]], frame: &Frame, mask: &[f64]) -> Check<Vec<String>> {

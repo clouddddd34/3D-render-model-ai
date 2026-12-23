@@ -14,6 +14,7 @@ Our goal is a local 3D studio where creators can generate, inspect, correct, and
 | Skeuos Phase 4.1 · Four-view preview | Combine a front texture with up to three extra images. Correct small alignment errors, choose visible surfaces, and blend colors across seams. | [Results and limits](geometry/PHASE4.md) |
 | Phase 5 · Generation quality | Choose a seed and mesh resolution. Sample fine details near the surface, resolve ambiguous grid squares and inspect the result in Studio. | [Generation tests](geometry/PHASE5.md) |
 | Skeuos Phase 6 · Region editor preview | Four clay views, connected selection, local brushes, outline fitting and checked copies. The same CPU operations are available as MCP previews. | [Phase 6 evidence](geometry/PHASE6.md) |
+| Skeuos Phase 7 · AI-operated modeling | Scripted solids and assemblies, reference comparison, subdivision, face and region modeling, fit checks and reversible edits in Studio | [Modeling guide and acceptance checks](geometry/PHASE7.md) |
 
 ## Phase 6 progress
 
@@ -28,11 +29,22 @@ Our goal is a local 3D studio where creators can generate, inspect, correct, and
 
 The Ultra character generated at 257³ with seed 42 remains the unchanged local benchmark. The [assistant interface](geometry/ASSISTANTS.md) shares the editor's Rust implementation. Saving an assistant suggestion stays under creator control.
 
+## Phase 7 delivered
+
+[7.5 · Integration](geometry/PHASE7.md#edit-a-library-mesh) measures solid overlap, previews placement, attaches or cuts a part, and rebuilds a picked patch. Existing embedded images carry over on supported layouts. Assembly checks report unresolved pairs explicitly.
+
+[7.4 · Construction](geometry/PHASE7.md#mesh-recipe-reference) adds midpoint subdivision, triangle extrusion and bevels. A source-bound recipe can combine up to eight modeling and brush operations. The Studio tests compare renders and saved bytes with the shared Rust preview, reject invalid edits and confirm that the original stays intact.
+
+[7.3 · Visual guidance](geometry/ASSISTANTS.md#model-from-visual-references) exposes selected reference images, matched orthographic comparisons and revisions of named assembly steps. The assistant chooses the changes. Next, test more varied subjects and track improvements across independent camera views.
+
+[7.2 · Build from instructions](geometry/PHASE7.md) adds scripted solids, union, subtraction, intersection, rotations, reusable nested groups and named assembly export. The 24-step bracket is a working example in Studio, the CLI and MCP.
+
+[7.1 · Modeling recipes](geometry/PHASE7.md) introduces standalone box, cylinder and curved lock presets, profile extrusion, path subdivision and replay of single brush edits. Studio and MCP share the Rust implementation. Saved Studio models retain the recipe for revision.
+
 ## Longer-term direction
 
 | Phase | Goal | Acceptance test |
 | --- | --- | --- |
-| 7 · AI-operated modeling | Expose primitives, subdivision, extrusion, region operations and revision recipes through Studio and MCP. | Replay a proposed edit in Studio, compare it with the assistant preview and reject invalid geometry without altering the original. |
 | 8 · Iterative creation | Let a compatible assistant plan, render, evaluate and revise a model within a step budget. | Compare assisted and manual edits on the same references. Stop when checks regress and require approval for saving. |
 | 9 · Characters and rigging | Explore anatomy reconstruction, joint placement and skinning. | Check face and hand geometry, deformation across poses, and GLB round trips. |
 | 10 · Integrated studio | Combine procedural, local generation and optional assistant workflows. | Finish and reopen a textured project with revision history, including a path independent of Hunyuan. |
@@ -49,7 +61,7 @@ These priorities describe intended work. They have no committed release dates.
 | Distribution and examples | Offer reproducible builds, comparison renders and a Windows installer. | Run mesh and frontend checks in CI and test on a clean Windows PC. |
 | Geometry reliability | Import more GLB layouts, inspect residual defects and constrain topology repairs to selected regions. | Test intentional openings, intersections, UV seams, and disconnected parts. Reject changes that damage untouched regions. |
 | Dimensioned modeling | Add a base or another precisely sized part to a generated model. | Reopen the saved recipe, change dimensions, undo, and check exported measurements and texture retention. |
-| Solid operations | Cut, combine, and reshape supported parts. | Exercise grazing, overlapping and coplanar inputs. Verify cavities, volume and topology after export. |
+| Solid operations | Extend supported GLB layouts and measure minimum clearance between assembly parts. | Exercise grazing, overlapping and coplanar inputs. Verify cavities, volume and topology after export. |
 | Local AI editing | Describe an edit and see a validated proposal before applying it. | Replay the same operation deterministically. Ask for clarification on ambiguous targets and preserve the model when an operation fails. |
 
 The [engineering plan](geometry/BUILD_PLAN.md) breaks down implementation and acceptance tests. Its P0–P3 work items are engineering priorities, separate from the numbered preview phases above.

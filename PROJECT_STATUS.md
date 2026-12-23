@@ -14,6 +14,13 @@ Build **Skeuos**, our Rust geometry engine, as the shared quality layer for Stud
 
 ## Current status
 
+- **Phase 7.4 and 7.5** add [source-bound editing](geometry/PHASE7.md#edit-a-library-mesh), mesh subdivision, face extrusion and beveling, connected patch replacement and scripted solid attachment or cutting. The Studio and MCP tests verify deterministic replay. The local Ultra fixture retained its original embedded image across these operations. Geometry integration runs on CPU.
+- **Phase 7.3** adds a Studio MCP setup panel, explicit reference sharing, silhouette comparison and revisable assembly drafts. See the [visual test](geometry/PHASE7.md#phase-73--visual-guidance-for-assistants).
+
+- **Phase 7.2** adds [scripted assembly modeling](geometry/PHASE7.md), Booleans on procedural solids, the design_assembly MCP tool and separate flat and named GLB exports. No provider account or image generator is required to replay scripts.
+
+- **Phase 7.1** adds CPU extrusion, editable presets, four-view MCP proposals and [replayable modeling recipes](geometry/PHASE7.md). New parts are standalone. The generation worker is unchanged.
+
 - **Phase 6.5 local preview** adds multi-pass sculpting, constrained edge flips on selected hair, sheet guidance, native detail views and displacement visualization. [Reproduce the measurements](geometry/PHASE6.md#reproduce-the-hair-benchmark).
 
 - **Phase 6 preview** adds CPU clay renders, click selection, region brushes, silhouette fitting, checked copies and two visual MCP tools. [Phase 6](geometry/PHASE6.md) records reproducible tests and remaining character work. The generator and model weights are unchanged.

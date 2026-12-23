@@ -2,14 +2,36 @@
   <img src="docs/creator3d.png" width="136" alt="Creator3D Studio mascot">
 </p>
 <h1 align="center">Creator3D Studio</h1>
-<p align="center"><strong>Turn an image into a 3D model. Shape the details you care about.</strong></p>
+<p align="center"><strong>Build 3D models from instructions or images. Edit the result in place and keep the original.</strong></p>
 <p align="center">Windows desktop · Local generation · Rust geometry engine · GLB export</p>
 
 <p align="center">
-  <a href="geometry/PHASE6.md">Try the region editor</a> ·
+  <a href="geometry/PHASE7.md">Try scripted modeling</a> ·
   <a href="ROADMAP.md">Roadmap</a> ·
   <a href="geometry/ASSISTANTS.md">Connect an AI assistant</a>
 </p>
+
+| Join two solids | Cut three holes | Place two fasteners |
+| :---: | :---: | :---: |
+| ![Solid angle bracket](docs/angle.png) | ![Drilled bracket](docs/bracket.png) | ![Bracket with two pins and washers](docs/mount.png) |
+
+*Three stages of the same [24-step recipe](geometry/examples/bracket.json), rendered by Skeuos on CPU. Choose `angle`, `bracket` or `mount` in Studio’s Output menu to inspect each stage.*
+
+Creator3D Studio turns a reference image into a textured 3D model on a Windows PC. **Skeuos** is the Rust engine behind scripted modeling, mesh inspection, repair and texture refinement. Its modeling tools run on the CPU with or without an image generator. After setup, the generation workflow runs locally without Python or a paid inference API.
+
+**Phase 7 · Build and edit with an AI assistant**
+
+Choose a library model and open **Model with Skeuos → Edit source mesh**. Pick a face to extrude or bevel, rebuild a connected patch, or check how much a new part overlaps before attaching it. Compare four views, undo a step or save a separate model. An MCP assistant can propose the same [mesh operations](geometry/PHASE7.md#edit-a-library-mesh) as a replayable recipe.
+
+**Model with a visual reference**
+
+Open **AI tools** to choose images for a vision-capable assistant. The [MCP workflow](geometry/ASSISTANTS.md#model-from-visual-references) lets the assistant inspect them, build an assembly, compare silhouettes and revise individual parts. You choose which recipe to save in Studio.
+
+**Build from instructions**
+
+Open **Model with Skeuos** to explore a 24-step [bracket design](geometry/examples/bracket.json). Join the flanges, cut three mounting holes, then place two reusable fastener groups. [See the modeling guide](geometry/PHASE7.md) for scripts, MCP and named assembly exports.
+
+**Phase 6.5 preview · Edit one region at a time**
 
 | Original | Selected surface | Same selection from +X |
 | :---: | :---: | :---: |
@@ -17,17 +39,13 @@
 
 *This fluted vessel was built procedurally with Skeuos. [Run the Rust demo](geometry/PHASE6.md#reproduce-the-gallery) to render these views and save an edited GLB on CPU.*
 
-Creator3D Studio turns a reference image into a textured 3D model on a Windows PC. **Skeuos** is the Rust engine that checks the mesh, previews repairs, and refines its surface and texture. After setup, the generation workflow runs locally without Python or a paid inference API.
-
-**Phase 6.5 preview · Edit one region at a time**
-
 Try **Hair cleanup** on a selected lock or guide its outline with a turnaround sheet. Compare the result at 4× and use **Movement** to see which vertices shifted. [See the benchmark and remaining defects](geometry/PHASE6.md#reproduce-the-hair-benchmark).
 
 [Roadmap](ROADMAP.md) · [Quality benchmarks](geometry/PHASE5.md) · [Four-view results](geometry/PHASE4.md) · [AI tools](geometry/ASSISTANTS.md) · [Skeuos CLI](geometry/README.md) · [Project history](PROJECT_STATUS.md)
 
 ## Goal
 
-Give creators a way to keep working on a generated model without starting over. A user should be able to identify a defect, compare a proposed edit from several angles, keep the original, and export the version they prefer. The long-term goal is to combine that workflow with dimensioned parts and local, instruction-driven editing.
+Give creators a way to keep working on a generated model without starting over. A user should be able to identify a defect, compare a proposed edit from several angles, keep the original, and export the version they prefer. Dimensioned parts and local mesh edits share a recipe format so a creator can inspect and revise an assistant's work.
 
 ## What works today
 

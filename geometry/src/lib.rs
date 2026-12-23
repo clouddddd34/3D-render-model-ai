@@ -1,8 +1,10 @@
 mod inspect;
+mod modeling;
+pub use modeling::{MeshEdit, ModelPreview, Pick, Recipe, checksum};
 mod matte;
 pub use inspect::{
-    Brush, Camera, Operation, RefineOptions, Review, ViewAngle, refine_glb, refine_with_view,
-    refine_with_views, review,
+    Brush, Camera, Operation, RefineOptions, Review, SharedReference, ViewAngle, refine_glb,
+    refine_with_view, refine_with_views, review,
 };
 mod topology;
 pub use inspect::{
@@ -108,7 +110,7 @@ impl Mesh {
         for i in self.triangles.iter().flatten() {
             bin.extend(i.to_le_bytes());
         }
-        let mut doc=json!({
+        let doc = json!({
             "asset":{"version":"2.0","generator":"Skeuos"},
             "scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],
             "meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1}]}],
@@ -117,20 +119,25 @@ impl Mesh {
                 {"buffer":0,"byteOffset":offset,"byteLength":bin.len()-offset,"target":34963}],
             "accessors":[{"bufferView":0,"componentType":5126,"count":self.positions.len(),"type":"VEC3","min":min,"max":max},
                 {"bufferView":1,"componentType":5125,"count":self.triangles.len()*3,"type":"SCALAR"}]
-        }).to_string().into_bytes();
-        while doc.len() % 4 != 0 {
-            doc.push(b' ');
-        }
-        let mut out = b"glTF".to_vec();
-        out.extend(2u32.to_le_bytes());
-        out.extend(((28 + doc.len() + bin.len()) as u32).to_le_bytes());
-        for (kind, data) in [(b"JSON", doc), (b"BIN\0", bin)] {
-            out.extend((data.len() as u32).to_le_bytes());
-            out.extend(kind);
-            out.extend(data);
-        }
-        out
+        });
+        pack_glb(doc, bin)
     }
+}
+
+fn pack_glb(document: serde_json::Value, bin: Vec<u8>) -> Vec<u8> {
+    let mut doc = document.to_string().into_bytes();
+    while doc.len() % 4 != 0 {
+        doc.push(b' ');
+    }
+    let mut out = b"glTF".to_vec();
+    out.extend(2u32.to_le_bytes());
+    out.extend(((28 + doc.len() + bin.len()) as u32).to_le_bytes());
+    for (kind, data) in [(b"JSON", doc), (b"BIN\0", bin)] {
+        out.extend((data.len() as u32).to_le_bytes());
+        out.extend(kind);
+        out.extend(data);
+    }
+    out
 }
 
 #[cfg(test)]

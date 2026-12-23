@@ -7,11 +7,14 @@ import { ArrowDownToLine, ChevronDown, Frame, Grid3X3, ImagePlus, X } from 'luci
 import { Viewport, type CameraAngle, type Defects, type MeshStats, type Shading } from './Viewport';
 import { useThumbnail } from './thumbnails';
 import { RegionEditor } from './RegionEditor';
+import { Modeling, type Design } from './Modeling';
+import { AssistantSetup } from './AssistantSetup';
 import './style.css';
 
 export interface Asset {
   id: string; name: string; createdAt: number; bytes: number;
   skeuos?: MeshReport;
+  design?: Design;
 }
 interface MeshReport {
   generation?: { grid: number; seed: number };
@@ -440,10 +443,12 @@ function MeshChecks({ asset, busy, preview, repair, overlay, setOverlay, referen
       <button className="full-width export primary" disabled={busy || !(options.fillHoles || options.splitEdges)}
         onClick={() => repair({ before: report, options })}>Preview repair</button>
     </div>}
+    {asset.design?.recipe.kind === 'assembly.v1' ? <p className="field-hint">Use Revise recipe to keep named parts. Region edits create a flat copy.</p> : <>
     <p className="field-hint">{q.cleanupBlocked ?? `Keeping the largest part removes ${number.format(q.removableTriangles)} triangles.`}</p>
     {!q.cleanupBlocked && <button type="button" className="full-width export" onClick={() => preview(q.removableTriangles)} disabled={busy}>
       Preview cleanup
     </button>}
+    </>}
   </section></>;
 }
 
@@ -473,7 +478,9 @@ function App() {
   const [previewRemoval, setPreviewRemoval] = useState<number | null>(null);
   const [overlay, setOverlay] = useState<Defects>();
   const [repair, setRepair] = useState<RepairRequest | null>(null);
+  const [assistantOpen, setAssistantOpen] = useState(false);
   const [regionOpen, setRegionOpen] = useState(false);
+  const [modeling, setModeling] = useState<'new' | 'revise' | null>(null);
   const [refinement, setRefinement] = useState<RefinementRequest | null>(null);
   const [refineTexture, setRefineTexture] = useState(true);
   const [quality, setQuality] = useState('high');
@@ -663,16 +670,16 @@ function App() {
     }
   }, [generationReference, select, refineTexture, quality, seed, seedValid]);
 
-  const exportGlb = useCallback(async () => {
+  const exportGlb = useCallback(async (assembly = false) => {
     if (!selected || dialogOpen.current) return;
     dialogOpen.current = true;
     setExporting(true);
     setIssue(null);
     setNotice('');
     try {
-      const destination = await save({ defaultPath: selected.name + '.glb', filters: [{ name: 'GLB model', extensions: ['glb'] }] });
+      const destination = await save({ defaultPath: selected.name + (assembly ? '-assembly.glb' : '.glb'), filters: [{ name: 'GLB model', extensions: ['glb'] }] });
       if (destination) {
-        await invoke('export_model', { id: selected.id, destination });
+        await invoke('export_model', { id: selected.id, destination, assembly });
         setNotice('GLB exported');
       }
     } catch (error) {
@@ -709,7 +716,7 @@ function App() {
 
   useEffect(() => {
     function shortcuts(event: KeyboardEvent) {
-      if (regionOpen || refinement || repair || previewRemoval !== null || event.repeat || event.isComposing || event.altKey || event.metaKey) return;
+      if (assistantOpen || modeling || regionOpen || refinement || repair || previewRemoval !== null || event.repeat || event.isComposing || event.altKey || event.metaKey) return;
       if (event.target instanceof HTMLElement && (event.target.isContentEditable ||
         event.target.closest('input, textarea, select, [role="textbox"]'))) return;
       const key = event.key.toLowerCase();
@@ -722,7 +729,7 @@ function App() {
     }
     window.addEventListener('keydown', shortcuts);
     return () => window.removeEventListener('keydown', shortcuts);
-  }, [choose, generate, exportGlb, frameModel, previewRemoval, repair, refinement, regionOpen]);
+  }, [choose, generate, exportGlb, frameModel, previewRemoval, repair, refinement, regionOpen, modeling, assistantOpen]);
 
   const busy = Boolean(stage);
   const inputLocked = busy || importing;
@@ -748,7 +755,20 @@ function App() {
         { label: 'Wireframe', checked: wireframe, disabled: !stats, run: () => setWireframe(value => !value) },
         { label: 'Frame model', shortcut: 'F', run: frameModel, disabled: !stats },
       ]}/>
+      <button className="menu-trigger modeling-trigger" disabled={inputLocked || cleaning || exporting}
+        onClick={() => setModeling('new')}>Model with Skeuos</button>
+      <button className="menu-trigger" disabled={inputLocked || cleaning || exporting}
+        onClick={() => setAssistantOpen(true)}>AI tools</button>
     </nav>
+    {assistantOpen && <AssistantSetup selected={selected} reference={generationReference?.path}
+      choose={pickImage} close={() => setAssistantOpen(false)}/>}
+    {modeling && <Modeling selected={selected} initial={modeling === 'revise' ? selected?.design : undefined}
+      close={() => setModeling(null)} saved={asset => {
+        setModeling(null);
+        setHistory(list => [asset, ...list]);
+        select(asset);
+        setNotice('Model and recipe saved');
+      }}/>}
 
     <main className="workspace">
       <aside className="dock reference-panel" aria-labelledby="reference-title">
@@ -868,8 +888,12 @@ function App() {
             </>}
           </dl> : <p className="field-hint">No model selected.</p>}
           <button type="button" className={'full-width export' + (modelPreferred ? ' primary' : '')}
-            disabled={!canExport} onClick={exportGlb}><ArrowDownToLine size={15} aria-hidden="true"/> Export GLB</button>
+            disabled={!canExport} onClick={() => exportGlb()}><ArrowDownToLine size={15} aria-hidden="true"/> {selected?.design?.recipe.kind === 'assembly.v1' ? 'Export flat GLB' : 'Export GLB'}</button>
+          {selected?.design?.recipe.kind === 'assembly.v1' && <button className="full-width export primary"
+            disabled={!canExport} onClick={() => exportGlb(true)}>Export assembly GLB</button>}
           {selected && stats && <button className="full-width export" disabled={busy || cleaning} onClick={() => setRegionOpen(true)}>Edit region · 4 views</button>}
+          {selected?.design && <button className="full-width export" disabled={inputLocked || cleaning || exporting}
+            onClick={() => setModeling('revise')}>Revise recipe</button>}
           {selected && stats && regionOpen && <RegionEditor asset={selected} front={generationReference?.path} choose={pickImage}
             close={() => setRegionOpen(false)} saved={asset => {
               setHistory(list => [asset, ...list]);

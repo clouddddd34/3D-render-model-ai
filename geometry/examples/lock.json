@@ -1,0 +1,14 @@
+{
+  "kind": "extrude.v1",
+  "profile": "ellipse",
+  "segments": 32,
+  "subdivisions": 2,
+  "sections": [
+    {"y":0,"x":-7,"z":4,"width":0.8,"depth":0.6},
+    {"y":8,"x":0,"z":2,"width":7,"depth":4},
+    {"y":21,"x":3,"z":-2,"width":11,"depth":7},
+    {"y":34,"x":-2,"z":-4,"width":9,"depth":6},
+    {"y":44,"x":-3,"z":1,"width":6,"depth":5},
+    {"y":48,"x":0,"z":4,"width":4,"depth":3}
+  ]
+}

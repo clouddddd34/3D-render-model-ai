@@ -4,10 +4,44 @@ use std::{env, fs, io::Write};
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args_os().collect();
     if args.get(1).is_some_and(|a| a == "mcp") {
-        if args.len() < 3 || args.len() > 11 || args.len() % 2 == 0 {
-            return Err("Usage: skeuos mcp selected.glb [--front image] [--rear image] [--positive-x image] [--negative-x image]".into());
+        let has_mesh = args
+            .get(2)
+            .is_some_and(|s| !s.to_string_lossy().starts_with("--"));
+        let flags = &args[if has_mesh { 3 } else { 2 }..];
+        if flags.len() > 16 || flags.len() % 2 != 0 {
+            return Err("Usage: skeuos mcp [selected.glb] [--share-front image | --share-sheet turnaround] [--front local-fit.png] ...".into());
         }
-        return mcp::serve(&args[2], &args[3..]);
+        return mcp::serve(has_mesh.then(|| args[2].as_os_str()), flags);
+    }
+    if args.get(1).is_some_and(|a| a == "build" || a == "scene") {
+        if !(4..=5).contains(&args.len()) {
+            return Err("Usage: skeuos build recipe.json new-file.glb [original.glb] | skeuos scene assembly.json new-scene.glb".into());
+        }
+        let recipe: skeuos::Recipe = serde_json::from_slice(&fs::read(&args[2])?)?;
+        let source = args.get(4).map(fs::read).transpose()?;
+        let preview = recipe.preview(source.as_deref())?;
+        for check in &preview.checks {
+            println!("{check}");
+        }
+        if preview.read_only {
+            println!("Inspection only. No output written.");
+            return Ok(());
+        }
+        let output = if args[1] == "scene" {
+            preview
+                .scene
+                .as_deref()
+                .ok_or("Scene export needs an assembly.v1 recipe.")?
+        } else {
+            &preview.bytes
+        };
+        fs::File::create_new(&args[3])?.write_all(output)?;
+        println!(
+            "{} triangles, checksum {}",
+            preview.inspection.triangles,
+            skeuos::checksum(output)
+        );
+        return Ok(());
     }
     if args.len() >= 4 && (args[1] == "refine" || args[1] == "texture") {
         let mut tail = &args[4..];

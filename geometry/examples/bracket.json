@@ -1,0 +1,30 @@
+{
+  "kind": "assembly.v1",
+  "steps": [
+    {"id":"foot","op":"box","size":[80,6,42]},
+    {"id":"wall","op":"box","size":[80,38,6]},
+    {"id":"upright","op":"place","part":"wall","at":[0,18,-18]},
+    {"id":"angle","op":"union","a":"foot","b":"upright"},
+    {"id":"drill","op":"cylinder","diameter":9,"height":20,"segments":48},
+    {"id":"leftHole","op":"place","part":"drill","at":[-25,0,6]},
+    {"id":"rightHole","op":"place","part":"drill","at":[25,0,6]},
+    {"id":"wallHole","op":"place","part":"drill","at":[0,21,-18],"rotate":[90,0,0]},
+    {"id":"cut1","op":"subtract","a":"angle","b":"leftHole"},
+    {"id":"cut2","op":"subtract","a":"cut1","b":"rightHole"},
+    {"id":"bracket","op":"subtract","a":"cut2","b":"wallHole"},
+    {"id":"disc","op":"cylinder","diameter":17,"height":2.4,"segments":48},
+    {"id":"ring","op":"subtract","a":"disc","b":"drill"},
+    {"id":"washer","op":"place","part":"ring","at":[0,4.6,0]},
+    {"id":"blank","op":"cylinder","diameter":14,"height":4,"segments":48},
+    {"id":"flats","op":"box","size":[12,8,12]},
+    {"id":"head","op":"intersect","a":"blank","b":"flats"},
+    {"id":"cap","op":"place","part":"head","at":[0,8.2,0]},
+    {"id":"shaft","op":"cylinder","diameter":7,"height":14,"segments":32},
+    {"id":"pin","op":"union","a":"shaft","b":"cap"},
+    {"id":"fastener","op":"group","parts":["pin","washer"]},
+    {"id":"left","op":"place","part":"fastener","at":[-25,0,6]},
+    {"id":"right","op":"place","part":"fastener","at":[25,0,6],"rotate":[0,30,0]},
+    {"id":"mount","op":"group","parts":["bracket","left","right"]}
+  ],
+  "output": "mount"
+}

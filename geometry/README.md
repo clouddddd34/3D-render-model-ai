@@ -2,6 +2,10 @@
 
 Skeuos is the shared Rust geometry engine in Creator3D Studio. The crate and executable are named `skeuos`. The source stays in `geometry/`.
 
+## Phase 7 modeling
+
+[Build from instructions](PHASE7.md) using dimensions, profile extrusions, Boolean solids and named assemblies. [Edit a library mesh](PHASE7.md#edit-a-library-mesh) by replaying a source-bound proposal from Studio or an MCP assistant. From this directory, try `cargo run --release --locked -- build examples/bracket.json mount.glb` with a new destination.
+
 ## Phase 6 region editing
 
 [Inspect four angles, select a connected region and preview a local edit](PHASE6.md). The Studio dialog and [MCP tools](ASSISTANTS.md) share the Rust `review` function. For a self-contained demonstration, run `cargo run --release --locked --example region_demo -- target/region-demo` with a new output directory.

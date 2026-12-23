@@ -346,3 +346,48 @@ strong { font-weight: 600; }
 .movement-scale div, .movement-scale small { grid-column: span 2; }
 .movement-scale div { height: 6px; border-radius: 3px; background: linear-gradient(to right, #21c1f0, #ffda3c, #ff4132); }
 .movement-scale small { color: var(--secondary); font-size: 12px; }
+
+
+.modeling-trigger { color: #61dfca; }
+.modeling { width: min(960px, 96vw); }
+.modeling .region-layout { grid-template-columns: minmax(0, 1fr) min(360px, 48%); }
+.modeling .region-canvas img { object-fit: contain; width: 100%; cursor: default; }
+.modeling .region-thumbs img { max-width: 100%; object-fit: contain; }
+.modeling .region-thumbs button { min-width: 0; }
+.modeling fieldset { display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; border: 0; margin: 0; padding: 0; min-width: 0; }
+.modeling input, .modeling textarea {
+  min-width: 0; padding: 5px; font: inherit; color: inherit;
+  border: 1px solid var(--divider); background: var(--background); border-radius: 3px;
+}
+.modeling input::-webkit-inner-spin-button { appearance: none; }
+.modeling textarea { resize: vertical; height: clamp(132px, 96vh - 356px, 370px); font: 12px/1.5 Consolas, monospace; }
+.modeling .part-presets, .modeling .part-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
+.modeling label { min-width: 0; }
+.modeling .section-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)) 24px; gap: 4px; }
+.modeling .section-row { display: contents; }
+.modeling .section-row button { padding: 0; }
+.modeling .add-section { display: flex; align-items: center; justify-content: center; gap: 4px; }
+.modeling [role="alert"] { color: var(--error); margin-top: 8px; overflow-wrap: anywhere; max-height: 54px; overflow: auto; }
+.modeling footer button { flex-shrink: 0; }
+
+.modeling .part-presets { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.modeling .part-presets button { padding: 4px 2px; }
+.modeling textarea.assembly-code { height: clamp(125px, 96vh - 460px, 212px); }
+.modeling .assembly-list { display: grid; gap: 3px; font-size: 12px; }
+.modeling .assembly-list div { display: flex; justify-content: space-between; gap: 8px; border-top: 1px solid var(--divider); padding-top: 3px; }
+.modeling .assembly-list span { overflow-wrap: anywhere; }
+.modeling .assembly-list small { flex-shrink: 0; }
+.modeling select { min-width: 0; width: 100%; }
+
+.ai-setup { max-height: 94vh; overflow-y: auto; }
+.ai-setup > :not(:first-child) { display: block; margin-top: 10px; }
+.ai-setup .ai-options, .ai-setup .ai-file, .ai-setup footer { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.ai-setup .ai-file span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ai-setup textarea { width: 100%; min-height: 110px; resize: vertical; background: var(--background); color: inherit; border: 1px solid var(--divider); padding: 8px; font: 12px/1.4 Consolas, monospace; }
+.ai-setup .ai-warning { color: #ffbe91; }
+.ai-setup [role=status] { color: #61dfca; }
+.ai-setup button { display: inline-flex; align-items: center; gap: 6px; }
+
+.modeling .mesh-tools { display: grid; grid-template-columns: 1fr 1fr; align-items: end; gap: 8px; }
+.modeling .mesh-tools label { display: grid; gap: 3px; font-size: 12px; }
+.modeling .mesh-tools input { min-width: 0; width: 100%; }
