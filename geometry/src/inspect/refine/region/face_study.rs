@@ -235,3 +235,119 @@ fn face_sculpt_round_trip() {
     guides.anchors[0] = None;
     assert!(guides.sculpt(&src, &image, settings).is_err());
 }
+
+#[test]
+#[ignore = "requires the local Phase 5 Ultra character"]
+fn expression_round_trip() {
+    let root = PathBuf::from("../output/Skeuos-Phase5/examples");
+    let src = fs::read(root.join("ultra.glb")).unwrap();
+    let image = fs::read(root.join("character-front-reference.png")).unwrap();
+    let guides: face::Guides =
+        serde_json::from_slice(include_bytes!("../../../../examples/ultra-face.json")).unwrap();
+    let result = guides
+        .expression_rig(&src, &image, face::Relief::default())
+        .unwrap();
+    assert!(crate::Rig::fit(&result).is_err());
+    let model = read(&result).unwrap();
+    assert!(
+        model
+            .report
+            .quality
+            .as_ref()
+            .unwrap()
+            .texture_issue
+            .is_none()
+    );
+    let mesh = &model.doc["meshes"][0];
+    assert_eq!(mesh["weights"], json!([0., 0., 0., 0., 0.]));
+    let targets = mesh["primitives"][0]["targets"].as_array().unwrap();
+    assert_eq!(targets.len(), 5);
+    let mut deltas = vec![];
+    for target in targets {
+        let mut delta = vec![[0f32; 3]; model.points.len()];
+        for key in ["POSITION", "NORMAL"] {
+            let accessor = &model.doc["accessors"][target[key].as_u64().unwrap() as usize];
+            let sparse = &accessor["sparse"];
+            let buffer = |name: &str| {
+                view(
+                    &model.doc["bufferViews"]
+                        [sparse[name]["bufferView"].as_u64().unwrap() as usize],
+                    model.bin,
+                )
+                .unwrap()
+            };
+            let ids = buffer("indices");
+            let values = buffer("values");
+            assert!(ids.len() > 120 && values.len() == ids.len() * 3);
+            for (index, d) in ids.chunks_exact(4).zip(values.chunks_exact(12)) {
+                let id = u32::from_le_bytes(index.try_into().unwrap()) as usize;
+                let v: [f32; 3] = std::array::from_fn(|k| {
+                    f32::from_le_bytes(d[4 * k..4 * k + 4].try_into().unwrap())
+                });
+                assert!(v.iter().all(|x| x.is_finite()));
+                if key == "POSITION" {
+                    assert!(model.points[id][1] > 0.68);
+                    delta[id] = v;
+                }
+            }
+        }
+        deltas.push(delta);
+    }
+    let dir = std::env::var_os("SKEUOS_EXPRESSION_DIR").map(PathBuf::from);
+    if let Some(dir) = &dir {
+        fs::create_dir(dir).unwrap();
+        fs::write(dir.join("expression.glb"), &result).unwrap();
+    }
+    let frame = face_frame();
+    for (name, weights) in [
+        ("rest", [0., 0., 0., 0., 0.]),
+        ("partial", [0.5, 0.5, 0., 0., 0.5]),
+        ("closed", [1., 1., 0., 0., 0.]),
+        ("open", [0., 0., 0., 0., 1.]),
+        ("smile", [0., 0., 0., 1., 0.]),
+        ("combined", [1., 0., 1., 1., 1.]),
+    ] {
+        let mut points = model.points.clone();
+        for (delta, w) in deltas.iter().zip(weights) {
+            for (p, d) in points.iter_mut().zip(delta) {
+                for i in 0..3 {
+                    p[i] += w * d[i];
+                }
+            }
+        }
+        for &tri in &model.faces {
+            assert!(
+                len(normal(&points, tri)) >= 0.01 * len(normal(&model.points, tri)),
+                "{name} {tri:?}"
+            );
+        }
+        let hits = raster(&model, &points, &frame, Camera::Front, None).unwrap();
+        let panels: [[usize; 2]; 3] =
+            serde_json::from_value(mesh["extras"]["facePanelTriangles"].clone()).unwrap();
+        let visible =
+            panels.map(|[lo, hi]| hits.iter().filter(|h| (lo..hi).contains(&h.face)).count());
+        println!("{name} visible eye and mouth pixels {visible:?}");
+        for i in 0..2 {
+            let [lo, hi] = panels[i];
+            for &id in model.faces[lo..hi].iter().flatten() {
+                assert_eq!(deltas[i][id as usize], [0.; 3]);
+            }
+            match weights[i] {
+                0. => assert!(visible[i] > 450),
+                1. => assert_eq!(visible[i], 0),
+                _ => assert!((100..450).contains(&visible[i])),
+            }
+        }
+        if weights[4] == 0. {
+            assert_eq!(visible[2], 0);
+        } else {
+            assert!(visible[2] > 100);
+        }
+        if let Some(dir) = &dir {
+            let [clay, _, color] = face::shade(&model, &points, &hits, |_, _| {}).unwrap();
+            for (layer, img) in [("clay", clay), ("color", color)] {
+                img.save(dir.join(format!("{name}-{layer}.png"))).unwrap();
+            }
+        }
+    }
+}

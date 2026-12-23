@@ -3,6 +3,23 @@ use skeuos::{Part, inspect_glb, keep_largest};
 use std::{env, fs, io::Write};
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args_os().collect();
+    if args.get(1).is_some_and(|a| a == "expression-rig") {
+        if !(6..=7).contains(&args.len()) {
+            return Err("Usage: skeuos expression-rig guides.json source.glb reference.png new.glb [relief.json]".into());
+        }
+        let guides: skeuos::face::Guides = serde_json::from_slice(&fs::read(&args[2])?)?;
+        let settings = match args.get(6) {
+            Some(path) => serde_json::from_slice(&fs::read(path)?)?,
+            None => Default::default(),
+        };
+        let result = guides.expression_rig(&fs::read(&args[3])?, &fs::read(&args[4])?, settings)?;
+        fs::File::create_new(&args[5])?.write_all(&result)?;
+        println!(
+            "Expression rig saved, checksum {}",
+            skeuos::checksum(&result)
+        );
+        return Ok(());
+    }
     if args.get(1).is_some_and(|a| a == "sculpt-face") {
         use base64::{Engine, engine::general_purpose::STANDARD};
         if !(6..=7).contains(&args.len()) {

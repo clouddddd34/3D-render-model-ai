@@ -3,6 +3,7 @@
 use super::super::construct::Surface;
 use super::*;
 use std::collections::HashMap;
+mod expression;
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -418,8 +419,18 @@ fn compare_views(src: &Analysis, frame: &Frame, pivot: V) -> Check<Vec<Views>> {
         .collect()
 }
 
+struct Prepared {
+    result: Vec<u8>,
+    features: Features,
+    inside: Vec<bool>,
+    frame: Frame,
+    pivot: V,
+    moved: usize,
+    max_depth: f64,
+}
+
 impl Guides {
-    pub fn sculpt(&self, bytes: &[u8], image: &[u8], r: Relief) -> Check<Sculpt> {
+    fn prepare(&self, bytes: &[u8], image: &[u8], r: Relief) -> Check<Prepared> {
         let strengths = [r.eyes, r.nose, r.lips, r.cheeks];
         if r.detail > 2
             || strengths.iter().any(|v| !(0.0..=1.).contains(v))
@@ -505,10 +516,32 @@ impl Guides {
             f.origin[1],
             fit.anchors[1].as_ref().unwrap().position[2],
         ];
+        Ok(Prepared {
+            result,
+            features: f,
+            inside,
+            frame,
+            pivot,
+            moved,
+            max_depth,
+        })
+    }
+
+    pub fn sculpt(&self, bytes: &[u8], image: &[u8], r: Relief) -> Check<Sculpt> {
+        let Prepared {
+            result,
+            frame,
+            pivot,
+            moved,
+            max_depth,
+            ..
+        } = self.prepare(bytes, image, r)?;
+        let src = read(bytes)?;
+        let edited = read(&result)?;
         Ok(Sculpt {
             moved,
-            added: mesh.points.len() - src.points.len(),
-            triangles: mesh.faces.len(),
+            added: edited.points.len() - src.points.len(),
+            triangles: edited.faces.len(),
             max_depth_percent: max_depth * 100.,
             before: compare_views(&src, &frame, pivot)?,
             after: compare_views(&edited, &frame, pivot)?,

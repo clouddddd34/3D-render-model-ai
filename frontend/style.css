@@ -432,3 +432,9 @@ strong { font-weight: 600; }
 .sculpt-options span { display: flex; justify-content: space-between; text-transform: capitalize; }
 .sculpt-options input { margin: 0; width: 100%; accent-color: var(--accent); }
 .sculpt-options output { font-variant-numeric: tabular-nums; }
+.expression-layout { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 14px; align-items: center; }
+.expression-layout .viewport-stage { height: clamp(310px, 100vh - 176px, 620px); }
+.expression-controls { padding: 0; }
+.expression-controls span { text-transform: none; }
+.expression-controls .face-tools { margin-top: 4px; }
+.expression-controls button { flex: 1; }

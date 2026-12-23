@@ -48,7 +48,7 @@ The Ultra character generated at 257³ with seed 42 remains the unchanged local 
 
 ## Phase 9 in progress
 
-[Phase 9.2](geometry/PHASE9.md) fits a 15-joint skeleton to supported A poses. Studio previews joint motion and saves a separate rigged model. The CLI also accepts manual joint placement. [Phase 9.3a](geometry/PHASE9.md#phase-93a--align-facial-features) adds editable face guides and a reference overlay following the [facial detail study](geometry/FACIAL_DETAIL.md). [Phase 9.3b](geometry/PHASE9.md#phase-93b--sculpt-a-neutral-face) uses those guides to sculpt a neutral face before rigging. Expression-ready surfaces, separate fingers and tests on more characters remain open.
+[Phase 9.2](geometry/PHASE9.md) fits a 15-joint skeleton to supported A poses. Studio previews joint motion and saves a separate rigged model. The CLI also accepts manual joint placement. [Phase 9.3a](geometry/PHASE9.md#phase-93a--align-facial-features) adds editable face guides and a reference overlay following the [facial detail study](geometry/FACIAL_DETAIL.md). [Phase 9.3b](geometry/PHASE9.md#phase-93b--sculpt-a-neutral-face) uses those guides to sculpt a neutral face before rigging. [Phase 9.3c](geometry/PHASE9.md#phase-93c--preview-expressions) adds five facial controls and a skinned GLB export. Separate fingers and tests on more characters remain open.
 
 ## Longer-term direction
 

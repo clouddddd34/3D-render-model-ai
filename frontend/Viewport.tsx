@@ -9,8 +9,8 @@ export type CameraAngle = 'front' | 'rear' | 'positiveX' | 'negativeX';
 const directions: Record<CameraAngle, [number, number, number]> = {
   front: [0, 0, 1], rear: [0, 0, -1], positiveX: [1, 0, 0], negativeX: [-1, 0, 0],
 };
-export interface MeshStats { vertices: number; triangles: number; joints?: number }
-export interface Pose { joint: string; degrees: number; skeleton: boolean }
+export interface MeshStats { vertices: number; triangles: number; joints?: number; expressions?: boolean }
+export interface Pose { joint: string; degrees: number; skeleton: boolean; weights?: Record<string, number> }
 export interface Defects { open: number[][]; multiple: number[][]; winding: number[][]; truncated: boolean }
 interface DisplayOptions { shading: Shading; wireframe: boolean; defects?: Defects; pose?: Pose }
 
@@ -44,7 +44,8 @@ function drawAxes(canvas: HTMLCanvasElement, camera: T.Camera) {
   }
 }
 
-export function Viewport({ model, shading, wireframe, frameRequest, onStats, onError, defects, preserveView, viewRequest, pose }: {
+export function Viewport({ model, shading, wireframe, frameRequest, onStats, onError, defects, preserveView, viewRequest, pose, faceRequest }: {
+  faceRequest?: number;
   pose?: Pose;
   viewRequest?: { angle: CameraAngle };
   defects?: Defects;
@@ -59,7 +60,9 @@ export function Viewport({ model, shading, wireframe, frameRequest, onStats, onE
   const host = useRef<HTMLDivElement>(null);
   const axes = useRef<HTMLCanvasElement>(null);
   const orbit = useRef<{position: T.Vector3; target: T.Vector3} | null>(null);
-  const actions = useRef<{ style: (options: DisplayOptions) => void; frame: (angle?: CameraAngle) => void } | null>(null);
+  const actions = useRef<{ style: (options: DisplayOptions) => void; frame: (angle?: CameraAngle) => void; face: () => void } | null>(null);
+  const focusFace = useRef(faceRequest);
+  focusFace.current = faceRequest;
   const initialAngle = useRef(viewRequest?.angle);
   const display = useRef<DisplayOptions>({ shading, wireframe });
   display.current = { shading, wireframe, defects, pose };
@@ -95,6 +98,7 @@ export function Viewport({ model, shading, wireframe, frameRequest, onStats, onE
     let content: T.Object3D | undefined;
     let helper: T.SkeletonHelper | undefined;
     let bounds: T.Sphere | undefined;
+    let faceBounds: T.Sphere | undefined;
     let disposed = false;
     let needsRender = true;
     let shown: Defects | undefined;
@@ -151,24 +155,30 @@ export function Viewport({ model, shading, wireframe, frameRequest, onStats, onE
         }
       }
       for (const [mesh, original] of originals) {
+        if (mesh.morphTargetInfluences && mesh.morphTargetDictionary) {
+          for (const [name, index] of Object.entries(mesh.morphTargetDictionary)) {
+            mesh.morphTargetInfluences[index] = options.pose?.weights?.[name] ?? 0;
+          }
+        }
         mesh.material = options.wireframe ? wire : options.shading === 'Clay' ? clay : original;
       }
       needsRender = true;
     }
 
-    function frame(angle?: CameraAngle) {
-      if (!bounds) return;
+    function frame(angle?: CameraAngle, target = bounds) {
+      if (!target) return;
       const direction = angle ? new T.Vector3(...directions[angle]) : camera.position.clone().sub(controls.target).normalize();
       const vertical = T.MathUtils.degToRad(camera.fov / 2);
       const horizontal = Math.atan(Math.tan(vertical) * camera.aspect);
-      const fit = bounds.radius / Math.sin(Math.min(vertical, horizontal));
+      const fit = target.radius / Math.sin(Math.min(vertical, horizontal));
       controls.enableDamping = false;
       controls.update();
-      controls.target.copy(bounds.center);
-      camera.position.copy(bounds.center).addScaledVector(direction, fit * 1.12);
+      controls.target.copy(target.center);
+      camera.position.copy(target.center).addScaledVector(direction, fit * 1.12);
       controls.update();
       controls.enableDamping = true;
     }
+    const face = () => frame('front', faceBounds);
 
     function show(object: T.Object3D) {
       if (disposed) { disposeModel(object); return; }
@@ -206,13 +216,24 @@ export function Viewport({ model, shading, wireframe, frameRequest, onStats, onE
       grid.position.y = previewBox.min.y - 0.005;
       object.traverse(node => {
         if (node instanceof T.Mesh) originals.set(node, node.material);
+        if (node instanceof T.Mesh && node.morphTargetDictionary?.jawOpen !== undefined) {
+          const { faceCenter, eyeSpacing } = node.userData;
+          if (Array.isArray(faceCenter) && faceCenter.length === 3 && faceCenter.every(Number.isFinite) &&
+              Number.isFinite(eyeSpacing) && eyeSpacing > 0) {
+            const center = node.localToWorld(new T.Vector3().fromArray(faceCenter));
+            faceBounds = new T.Sphere(center, 2.45 * eyeSpacing / longest);
+            controls.minDistance = faceBounds.radius * 1.2;
+            stats.expressions = true;
+          }
+        }
       });
       style(display.current);
       if (preserveView && orbit.current) {
         camera.position.copy(orbit.current.position);
         controls.target.copy(orbit.current.target);
         controls.update();
-      } else frame(initialAngle.current);
+      } else if (faceBounds && focusFace.current) face();
+      else frame(initialAngle.current);
       onStats(stats);
     }
 
@@ -248,7 +269,7 @@ export function Viewport({ model, shading, wireframe, frameRequest, onStats, onE
     controls.update();
     drawAxes(gizmo, camera);
     renderer.setAnimationLoop(render);
-    actions.current = { style, frame };
+    actions.current = { style, frame, face };
     return () => {
       disposed = true;
       actions.current = null;
@@ -273,6 +294,7 @@ export function Viewport({ model, shading, wireframe, frameRequest, onStats, onE
 
   useEffect(() => { actions.current?.style({ shading, wireframe, defects, pose }); }, [shading, wireframe, defects, pose]);
   useEffect(() => { actions.current?.frame(); }, [frameRequest]);
+  useEffect(() => { if (faceRequest) actions.current?.face(); }, [faceRequest]);
   useEffect(() => {
     initialAngle.current = viewRequest?.angle;
     if (viewRequest) actions.current?.frame(viewRequest.angle);

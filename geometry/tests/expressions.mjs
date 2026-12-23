@@ -1,0 +1,97 @@
+import assert from 'node:assert/strict'
+import { Ray, Vector3 } from 'three'
+
+// Sweep only the front facial patch of Ultra. Skip shared vertices (UV
+// duplicates included). This detects crossings, not coplanar contact.
+function checkCrossings(mesh, ids) {
+  const index = mesh.geometry.index.array
+  const ray = new Ray(), hit = new Vector3()
+  function crosses(a, b) {
+    for (let i = 0; i < 3; i++) {
+      ray.origin.copy(a[i])
+      ray.direction.subVectors(a[(i + 1) % 3], a[i])
+      const length = ray.direction.length()
+      ray.direction.normalize()
+      if (ray.intersectTriangle(...b, false, hit) && hit.distanceTo(ray.origin) > 1e-8 &&
+          hit.distanceTo(ray.origin) < length - 1e-8) return true
+    }
+    return false
+  }
+  const vertices = []
+  const triangles = ids.map(i => {
+    const p = [0, 1, 2].map(j => vertices[index[i+j]] ??= mesh.getVertexPosition(index[i+j], new Vector3()))
+    const [a,b,c] = p
+    return { i, p, left: Math.min(a.x,b.x,c.x), right: Math.max(a.x,b.x,c.x),
+      bottom: Math.min(a.y,b.y,c.y), top: Math.max(a.y,b.y,c.y),
+      near: Math.max(a.z,b.z,c.z), far: Math.min(a.z,b.z,c.z) }
+  }).sort((a,b) => a.left - b.left)
+  for (let i = 0; i < triangles.length; i++) {
+    const a = triangles[i]
+    for (let j = i+1; j < triangles.length && triangles[j].left <= a.right; j++) {
+      const b = triangles[j]
+      if (b.bottom > a.top || b.top < a.bottom || b.near < a.far || b.far > a.near ||
+          a.p.some(p => b.p.some(v => v.distanceToSquared(p) < 1e-16))) continue
+      assert.ok(!crosses(a.p,b.p) && !crosses(b.p,a.p), 'Crossing triangles ' + a.i/3 + ' and ' + b.i/3)
+    }
+  }
+}
+
+export function checkExpressions(mesh, scene) {
+  const g = mesh.geometry
+  const { position, normal } = g.attributes
+  const ix = g.index.array
+  const names = ['blinkLeft','blinkRight','browRaise','smile','jawOpen']
+  assert.deepEqual(mesh.morphTargetInfluences, [0,0,0,0,0])
+  assert.deepEqual(Object.keys(mesh.morphTargetDictionary), names)
+  assert.ok(g.morphTargetsRelative)
+  const head = mesh.skeleton.getBoneByName('head')
+  const relevant = []
+  for (let i = 0; i < ix.length; i += 3) {
+    const j = ix[i]
+    if (position.getY(j) > 0.702 && position.getY(j) < 0.85 &&
+        position.getZ(j) > 0.112 && Math.abs(position.getX(j)) < 0.095) relevant.push(i)
+  }
+  assert.ok(relevant.length > 5000)
+  const rest = new Vector3(), delta = new Vector3(), actual = new Vector3(), n = new Vector3()
+  for (const [k, name] of names.entries()) {
+    const dp = g.morphAttributes.position[k], dn = g.morphAttributes.normal[k]
+    assert.equal(dp.count, position.count)
+    assert.equal(dn.count, normal.count)
+    let moved = 0
+    for (let i = 0; i < position.count; i++) {
+      delta.fromBufferAttribute(dp, i)
+      if (!delta.lengthSq()) continue
+      moved++
+      rest.fromBufferAttribute(position, i)
+      assert.ok(rest.y > 0.68)
+      if (k < 2) assert.ok(k === 0 ? rest.x < 0 : rest.x > 0)
+      for (const w of [0,0.25,0.5,0.75,1]) {
+        mesh.morphTargetInfluences[k] = w
+        mesh.getVertexPosition(i, actual)
+        assert.ok(actual.distanceTo(rest.clone().addScaledVector(delta, w)) < 1e-6)
+        n.fromBufferAttribute(normal,i).addScaledVector(new Vector3().fromBufferAttribute(dn,i),w)
+        assert.ok(n.length() > 0.1 && n.length() < 1.0001)
+      }
+      mesh.morphTargetInfluences[k] = 0
+    }
+    assert.ok(moved > 100)
+    console.log(name, moved, 'moving vertices')
+  }
+  for (const weights of [[0,0,0,0,0],[1,1,0,0,0],[0,0,0,1,0],[0,0,0,0,1],[0.5,0.5,0.5,0.5,0.5],[1,1,1,1,1]]) {
+    mesh.morphTargetInfluences = weights
+    checkCrossings(mesh, relevant)
+  }
+  head.rotation.y = 0.42
+  scene.updateMatrixWorld(true)
+  for (const [lo, hi] of mesh.userData.facePanelTriangles.slice(0,2)) {
+    for (const i of new Set(ix.slice(3*lo, 3*hi))) {
+      mesh.morphTargetInfluences.fill(0)
+      mesh.getVertexPosition(i, rest)
+      mesh.morphTargetInfluences[0] = mesh.morphTargetInfluences[1] = 1
+      assert.ok(rest.distanceTo(mesh.getVertexPosition(i,actual)) < 1e-7)
+    }
+  }
+  mesh.morphTargetInfluences.fill(0)
+  head.rotation.y = 0
+  scene.updateMatrixWorld(true)
+}

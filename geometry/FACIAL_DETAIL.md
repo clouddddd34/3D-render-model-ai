@@ -4,7 +4,7 @@ Research and local benchmark · 23 December 2026
 
 **Start by lining up the eyes, nose and lips on the unrigged face.** Preserve the character's illustrated proportions. Give the eyelids and mouth deliberate contours before adding small surface details. The first useful result is a face that still reads correctly with the texture hidden and the head turned.
 
-The benchmark, offline comparison viewer, [seven-anchor alignment preview](PHASE9.md#phase-93a--align-facial-features) and [neutral sculpt](PHASE9.md#phase-93b--sculpt-a-neutral-face) are implemented. Expression work remains proposed. No external model was installed or evaluated. The source GLBs remained byte-identical.
+The benchmark, offline comparison viewer, [seven-anchor alignment preview](PHASE9.md#phase-93a--align-facial-features), [neutral sculpt](PHASE9.md#phase-93b--sculpt-a-neutral-face) and [expression rig](PHASE9.md#phase-93c--preview-expressions) are implemented. No external model was installed or evaluated. The source GLBs remained byte-identical.
 
 ## What the current character actually contains
 
@@ -88,7 +88,7 @@ Test left and right blink, brow raise, a small smile and jaw opening individuall
 
 The [glTF morph-target tutorial](https://github.khronos.org/glTF-Tutorials/gltfTutorial/gltfTutorial_017_SimpleMorphTarget.html) explains weighted vertex deltas. The [glTF specification](https://github.com/KhronosGroup/glTF/blob/main/specification/2.0/Specification.adoc#3714-morph-targets) defines their application before skinning. Finalize topology and UV duplication before authoring deltas. Keep neutral weights at zero. Test normals as well as positions after reopening in Three.js.
 
-**Integration dependency.** The current [layout checks](src/inspect/cleanup.rs) reject morph targets and extra primitives, and [binding](src/inspect/rig.rs) uses those checks. Keep existing editing restrictions intact. Assemble the final skin and expression targets in a dedicated export step after static edits. Extend the reader and validation tests for separate eye and oral meshes before accepting multi-primitive output.
+**Export layout.** The [expression exporter](src/inspect/refine/region/face/sculpt/expression.rs) completes the static geometry and texture charts before [binding](src/inspect/rig.rs). It then appends the morph targets to the same primitive. The [editing checks](src/inspect/cleanup.rs) still reject skinned models and morph targets. Separate eyeball rotation and multi-primitive editing remain open.
 
 ## How to decide whether a revision is better
 

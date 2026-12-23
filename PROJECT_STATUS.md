@@ -14,7 +14,8 @@ Build **Skeuos**, our Rust geometry engine, as the shared quality layer for Stud
 
 ## Current status
 
-- **Phase 9.3b** adds [neutral face sculpting](geometry/PHASE9.md#phase-93b--sculpt-a-neutral-face) to Skeuos and Studio. The default Ultra sculpt adds 9,537 vertices while retaining the source texture and original UVs. The sculpted copy passed the head, elbow and knee pose checks after rigging. Depth is estimated from front guides. Blinks and mouth opening remain future work.
+- **Phase 9.3c** adds [expression rigs](geometry/PHASE9.md#phase-93c--preview-expressions) to Skeuos and Studio. Independent blinks, brow raise, smile and jaw opening work alongside the body rig. Ultra passed front-view closure, motion and Three.js pose checks. Broader character validation remains open.
+- **Phase 9.3b** adds [neutral face sculpting](geometry/PHASE9.md#phase-93b--sculpt-a-neutral-face) to Skeuos and Studio. The default Ultra sculpt adds 9,537 vertices while retaining the source texture and original UVs. The sculpted copy passed the head, elbow and knee pose checks after rigging. Depth is estimated from front guides.
 - **Phase 9.3a** adds [facial alignment in Skeuos and Studio](geometry/PHASE9.md#phase-93a--align-facial-features). Studio saved an editable seven-anchor recipe and the CLI reproduced its projection and mesh contacts. The Ultra sample measured 1.30 reference pixels RMS on fitted anchors and a 6.66-pixel offset on the independent nose check.
 
 - **Phase 9.3 research** adds a [facial detail benchmark and viewer](geometry/FACIAL_DETAIL.md). One subdivision pass on Ultra increased the triangle count fourfold with less than 0.0001 pixel of depth change across 9,380 sampled facial pixels. The next proposed milestone is an editable seven-anchor registration preview. No facial geometry was changed.

@@ -431,6 +431,33 @@ mod asset_tests {
     }
 
     #[test]
+    #[ignore = "requires the local Ultra model and front image"]
+    fn expression_copy_preserves_the_reviewed_glb() {
+        let root = Path::new("../output/Skeuos-Phase5/examples");
+        let original = fs::read(root.join("ultra.glb")).unwrap();
+        let image = fs::read(root.join("character-front-reference.png")).unwrap();
+        let guides: skeuos::face::Guides =
+            serde_json::from_slice(include_bytes!("../../geometry/examples/ultra-face.json"))
+                .unwrap();
+        let bytes = guides
+            .expression_rig(&original, &image, Default::default())
+            .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(Mutex::new(Some(Refinement {
+            ticket: "expression".into(),
+            name: String::new(),
+            scene: None,
+            design: None,
+            bytes: vec![],
+        })));
+        stage_copy(&store, "expression".into(), "Ultra".into(), bytes.clone()).unwrap();
+        let saved = commit_preview(&store, "expression", dir.path()).unwrap();
+        let file = dir.path().join(saved.id.to_string()).join("model.glb");
+        assert!(fs::read(file).unwrap() == bytes);
+        assert!(commit_preview(&store, "expression", dir.path()).is_err());
+    }
+
+    #[test]
     fn rig_preview_saves_exactly_once_and_preserves_the_unskinned_asset() {
         let folder = tempfile::tempdir().unwrap();
         let dir = folder.path();
@@ -1280,6 +1307,38 @@ async fn preview_face_sculpt(
 }
 
 #[tauri::command]
+async fn preview_expression_rig(
+    app: AppHandle,
+    id: String,
+    path: String,
+    guides: skeuos::face::Guides,
+    settings: skeuos::face::Relief,
+    ticket: String,
+    store: State<'_, PreviewStore>,
+) -> StudioResult<Response> {
+    let store = store.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = asset_dir(&app, &id)?;
+        let src: Asset =
+            serde_json::from_slice(&fs::read(dir.join("asset.json")).map_err(message)?)
+                .map_err(message)?;
+        let original = fs::read(dir.join("model.glb")).map_err(message)?;
+        let reference = read_image_bytes(input_path(&path)?)?;
+        let bytes = guides
+            .expression_rig(&original, &reference, settings)
+            .map_err(message)?;
+        stage_copy(
+            &store,
+            ticket,
+            format!("{} (expression rig)", src.name),
+            bytes,
+        )
+    })
+    .await
+    .map_err(message)?
+}
+
+#[tauri::command]
 async fn save_face_sculpt(
     app: AppHandle,
     id: String,
@@ -1498,6 +1557,7 @@ fn main() {
             read_face_guides,
             align_face,
             preview_face_sculpt,
+            preview_expression_rig,
             save_face_sculpt,
             review_region,
             preview_design,

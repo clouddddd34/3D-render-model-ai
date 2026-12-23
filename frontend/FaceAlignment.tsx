@@ -2,6 +2,31 @@
 import { invoke } from '@tauri-apps/api/core';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import type { Asset } from './main';
+import { Viewport, type Pose, type MeshStats } from './Viewport';
+
+const channels = {
+  blinkLeft: 'Blink · screen left', blinkRight: 'Blink · screen right',
+  browRaise: 'Raise brows', smile: 'Smile', jawOpen: 'Open jaw',
+};
+const neutral: Pose = { joint: 'head', degrees: 0, skeleton: false };
+
+export function ExpressionControls({ pose, change, focus }: {
+  pose: Pose; change: (next: Pose) => void; focus: () => void;
+}) {
+  return <div className="sculpt-options expression-controls">
+    {Object.entries(channels).map(([key, label]) => {
+      const value = Math.round((pose.weights?.[key] ?? 0) * 100);
+      return <label key={key}><span>{label}<output>{value}%</output></span>
+        <input type="range" min={0} max={100} value={value} aria-label={label}
+          onChange={e => change({ ...pose, weights: { ...pose.weights, [key]: +e.target.value / 100 } })}/>
+      </label>;
+    })}
+    <div className="face-tools">
+      <button onClick={focus}>Frame face</button>
+      <button onClick={() => change({ ...pose, weights: {} })}>Reset face</button>
+    </div>
+  </div>;
+}
 
 type Point = [number, number];
 type Crop = { center: Point; width: number };
@@ -62,6 +87,10 @@ export function FaceAlignment({ id, front, choose, close, saved }: {
   const [sculpting, setSculpting] = useState(false);
   const [settings, setSettings] = useState(defaults);
   const [preview, setPreview] = useState<Sculpt>();
+  const [rig, setRig] = useState<ArrayBuffer>();
+  const [stats, setStats] = useState<MeshStats | null>(null);
+  const [pose, setPose] = useState(neutral);
+  const [focus, setFocus] = useState(1);
   const [angle, setAngle] = useState(0);
   const ticket = useRef('');
   function expire() {
@@ -73,7 +102,24 @@ export function FaceAlignment({ id, front, choose, close, saved }: {
     expire(); setPreview(undefined); setSettings(next); setIssue('');
   }
   function back() {
+    setRig(undefined);
     adjust(settings); setSculpting(false); setNotice(''); setLayer('color');
+  }
+  function previewRig() {
+    expire();
+    setPreview(undefined);
+    setStats(null);
+    setPose(neutral);
+    void run('Building eyelids, mouth and body rig…', async () => {
+      const key = crypto.randomUUID();
+      ticket.current = key;
+      await invoke('refinement_session', { ticket: key, active: true });
+      if (ticket.current !== key) return;
+      const bytes = await invoke<ArrayBuffer>('preview_expression_rig', {
+        id, path: reference!.path, guides: recipe(), settings, ticket: key,
+      });
+      if (ticket.current === key) { setLayer('color'); setRig(bytes); }
+    });
   }
   function previewSculpt() {
     expire();
@@ -207,7 +253,32 @@ export function FaceAlignment({ id, front, choose, close, saved }: {
     labels[active]+' · '+(!current.model ? 'Click the model.' : !current.reference ? 'Click the same point on the reference.' : 'Click either view to adjust.');
   return <dialog ref={dialog} className="cleanup-preview face-dialog" aria-labelledby="face-heading"
     onCancel={e=>{ e.preventDefault(); if (!busy) sculpting ? back() : close(); }}>
-    {sculpting ? <>
+    {rig ? <>
+      <div className="repair-controls">
+        <h2 id="face-heading">Expression rig</h2>
+        <select aria-label="Expression shading" value={layer} onChange={e=>setLayer(e.target.value as typeof layer)}>
+          <option value="color">Texture</option><option value="clay">Clay</option><option value="wire">Wire</option>
+        </select>
+        <button disabled={!!busy} onClick={() => { setRig(undefined); setLayer('clay'); previewSculpt(); }}>Back to sculpt</button>
+      </div>
+      <div className="expression-layout">
+        <div className="viewport-stage">
+          <Viewport model={rig} pose={pose} shading={layer==='clay'?'Clay':'Material'} wireframe={layer==='wire'}
+            onStats={setStats} onError={setIssue} frameRequest={0} faceRequest={focus}/>
+        </div>
+        <div className="sculpt-options">
+          <label><span>Turn head<output>{pose.degrees}°</output></span>
+            <input type="range" min={-25} max={25} value={pose.degrees}
+              onChange={e => setPose({ ...pose, degrees: +e.target.value })}/>
+          </label>
+          <ExpressionControls pose={pose} change={setPose} focus={() => setFocus(n => n+1)}/>
+        </div>
+      </div>
+      <footer>
+        <div aria-live="polite">{issue ? <p role="alert">{issue}</p> : busy || 'Saves a separate copy with all expressions at zero.'}</div>
+        <button className="primary" disabled={!!busy || !stats?.expressions || !!issue} onClick={saveSculpt}>Save expression rig</button>
+      </footer>
+    </> : sculpting ? <>
       <div className="repair-controls">
         <h2 id="face-heading">Neutral face sculpt</h2>
         <select aria-label="Sculpt shading" value={layer} onChange={e=>setLayer(e.target.value as typeof layer)}>
@@ -237,12 +308,13 @@ export function FaceAlignment({ id, front, choose, close, saved }: {
           <button disabled={!!busy} onClick={()=>adjust(defaults)}>Reset settings</button>
         </div>
       </div>
-      <small>Depth is estimated from the seven anchors. Check both side views before saving. The mouth stays closed.</small>
+      <small>Depth is estimated from seven anchors. Preview expressions to add moving eyelids, a lined mouth and an A-pose body rig.</small>
       <footer>
         <div aria-live="polite">{issue ? <p role="alert">{issue}</p> : busy || (preview ?
           preview.moved.toLocaleString()+' moved · '+preview.added.toLocaleString()+' added · '+preview.triangles.toLocaleString()+' triangles' :
           'Changes need a new preview.')}</div>
         <button disabled={!!busy || !!preview || !features.some(k=>settings[k]>0)} onClick={previewSculpt}>Update preview</button>
+        <button disabled={!!busy || !preview || !!issue} onClick={previewRig}>Preview expressions</button>
         <button className="primary" disabled={!!busy || !preview || !!issue} onClick={saveSculpt}>Save sculpted copy</button>
       </footer>
     </> : <>

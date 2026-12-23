@@ -1,5 +1,29 @@
 # Phase 9 · Character rigging
 
+## Phase 9.3c · Preview expressions
+
+Start with the original textured, unrigged A-pose character facing +Z. In **Align facial features**, load the front reference and guides, then choose **Preview sculpt**. Check the neutral face first. **Preview expressions** builds the expression surfaces and body rig from the same inputs and sculpt settings in one operation.
+
+1. Use **Frame face** and switch between Texture, Clay and Wire. Try each blink separately, then raise the brows, smile and open the jaw. Turn the head to check the lid edges and lips from another angle.
+2. **Save expression rig** creates a separate GLB with a 15-joint skin and five morph targets. The sliders preview motion. The saved model starts in the neutral pose with all weights at zero. The same controls appear when you reopen the copy in Studio.
+3. For mesh edits or a new fit, return to the unrigged source. If a cut is rejected, check that all seven anchors lie on visible skin. Try two subdivision passes. Hair crossing a feature, large seams or a coarse mesh can prevent fitting.
+
+The target names are `blinkLeft` and `blinkRight` in front-view screen order, plus `browRaise`, `smile` and `jawOpen`. Each uses weights from 0 to 1. Skeuos fits contour rings to the source skin and moves the lids over separate, stationary textured eye surfaces. The lip rims turn inward to a recessed lining. The jaw control deforms the lower lip and chin. This version has no gaze rotation, teeth, tongue, speech or animation clips.
+
+The exporter keeps a single indexed primitive, adds padded texture strips for the new surfaces and stores sparse position and normal deltas. The original asset is unchanged. The mesh extras include the face center, eye spacing and three half-open triangle ranges for the two eye surfaces and mouth lining.
+
+### Reproduce the Ultra expression rig
+
+Run from the repository root with the local Phase 5 fixtures. Use a new destination file. Optionally append the path to a [sculpt settings file](#reproduce-the-ultra-sculpt).
+
+```powershell
+cargo run --manifest-path geometry/Cargo.toml --locked -- expression-rig geometry/examples/ultra-face.json output/Skeuos-Phase5/examples/ultra.glb output/Skeuos-Phase5/examples/character-front-reference.png output/ultra-expressions.glb
+node geometry/tests/ultra-rig.mjs --expressions output/ultra-expressions.glb --auto
+cargo test --manifest-path geometry/Cargo.toml --locked --lib expression_round_trip -- --ignored --nocapture
+```
+
+Ultra produced 87,022 vertices and 164,008 triangles. In the 384 × 384 front crop the visible eye surfaces covered 660 and 682 pixels at rest, 327 and 346 at half blink, and zero at full blink. The mouth lining covered zero pixels at rest and 339 at full opening. These are visibility checks on one character. The Three.js test also samples five weights per control, checks for crossing triangles in six facial poses and repeats the limb tests. It cannot exclude every collision or establish performance on other characters.
+
 ## Phase 9.3b · Sculpt a neutral face
 
 Use a textured, unrigged Studio character facing +Z with a near-frontal reference. Follow [the alignment steps](#phase-93a--align-facial-features) below, fit all seven anchors and choose **Preview sculpt**. The four optional checks stay independent of the sculpt.

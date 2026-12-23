@@ -12,14 +12,21 @@ function glb(path) {
   const doc = JSON.parse(bytes.subarray(20, end))
   return { doc, bytes, bin: bytes.subarray(end + 8, end + 8 + doc.buffers[0].byteLength) }
 }
-const source = glb(process.argv[2])
+const expression = process.argv[2] === '--expressions'
 const rig = glb(process.argv[3])
-assert.ok(rig.bin.subarray(0, source.bin.length).equals(source.bin))
-for (const key of ['images', 'textures', 'materials']) assert.deepEqual(rig.doc[key], source.doc[key])
+if (!expression) {
+  const source = glb(process.argv[2])
+  assert.ok(rig.bin.subarray(0, source.bin.length).equals(source.bin))
+  for (const key of ['images', 'textures', 'materials']) assert.deepEqual(rig.doc[key], source.doc[key])
+}
 const { scene } = await new GLTFLoader().parseAsync(Uint8Array.from(rig.bytes).buffer, '')
 scene.updateMatrixWorld(true)
 const mesh = scene.children.find(o => o.isSkinnedMesh)
 assert.equal(mesh.skeleton.bones.length, 15)
+if (expression) {
+  const { checkExpressions } = await import('./expressions.mjs')
+  checkExpressions(mesh, scene)
+}
 const { position, skinWeight, skinIndex } = mesh.geometry.attributes
 const rest = new Vector3(), posed = new Vector3()
 const regions = { face: [], negativeXHand: [], positiveXHand: [] }
