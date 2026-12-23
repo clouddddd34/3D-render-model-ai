@@ -15,8 +15,8 @@ fn tools() -> Value {
     json!({"tools":[
         {"name":"review_views","description":"Render four 384px clay views (front, +X, rear, -X). Optional brush highlights the connected region in teal. Use pixels from top left. Coral marks smaller parts. Returns model images.",
          "annotations":flags,"inputSchema":{"type":"object","properties":{"brush":brush},"additionalProperties":false}},
-        {"name":"preview_region","description":"Preview a local edit in four images without saving. Fit needs host-provided matching front or rear and side images. fitSheet uses only --front with a front, left-facing profile and rear sheet. Strength is a fraction.",
-         "annotations":flags,"inputSchema":{"type":"object","properties":{"brush":brush,"operation":{"type":"string","enum":["smooth","hair","define","inflate","fit","fitSheet"]},"strength":{"type":"number","minimum":0.01,"maximum":1}},"required":["brush","operation","strength"],"additionalProperties":false}},
+        {"name":"preview_region","description":"Preview a local edit in four images without saving. Fit needs host-provided matching front or rear and side images. fitSheet uses only --front with a front, left-facing profile and rear sheet. guidedHair uses the same sheet. Set detail to true for extra native before, after and displacement images. Strength is a fraction.",
+         "annotations":flags,"inputSchema":{"type":"object","properties":{"brush":brush,"detail":{"type":"boolean"},"operation":{"type":"string","enum":["smooth","hair","guidedHair","define","inflate","sculpt","fit","fitSheet"]},"strength":{"type":"number","minimum":0.01,"maximum":1}},"required":["brush","operation","strength"],"additionalProperties":false}},
         {"name":"inspect_mesh","description":"Check the selected GLB. Counts alone cannot certify printability.",
          "annotations":flags,"inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
         {"name":"preview_repair","description":"Compare original and candidate mesh diagnostics in memory. No copy is saved. Openings may be intentional.",
@@ -78,6 +78,8 @@ fn call(name: &str, args: Value, mesh: &[u8]) -> Result<Value, &'static str> {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Preview {
+    #[serde(default)]
+    detail: bool,
     brush: skeuos::Brush,
     operation: skeuos::Operation,
     strength: f64,
@@ -93,6 +95,7 @@ fn visual(
     if !args.is_object() {
         return Err("Expected a tool argument object.");
     }
+    let mut detail = false;
     let (brush, op, strength) = if name == "review_views" {
         let brush = if args == json!({}) {
             None
@@ -108,15 +111,35 @@ fn visual(
         if p.operation == Operation::Inspect {
             return Err("Choose an edit operation.");
         }
+        detail = p.detail;
         (Some(p.brush), p.operation, p.strength)
     };
     let refs: Vec<_> = images.iter().map(|(c, b)| (*c, b.as_slice())).collect();
     let mut report = skeuos::review(mesh, brush, op, strength, &refs)?;
-    let frames = std::mem::take(&mut report.images);
+    let mut frames = std::mem::take(&mut report.images);
+    let extra = [
+        report.original_detail.take(),
+        report.detail.take(),
+        report.changes.take(),
+    ];
+    if detail {
+        frames.extend(extra.into_iter().flatten());
+    }
     let mut data = json!(report);
     data.as_object_mut().unwrap().remove("images");
     data["saved"] = false.into();
     data["order"] = json!(["front", "positiveX", "rear", "negativeX"]);
+    if detail {
+        data["order"] = json!([
+            "front",
+            "positiveX",
+            "rear",
+            "negativeX",
+            "beforeDetail",
+            "afterDetail",
+            "movement"
+        ]);
+    }
     let mut content = vec![json!({"type":"text","text":data.to_string()})];
     for frame in frames {
         content.push(json!({"type":"image","mimeType":"image/png","data":frame}));
@@ -334,5 +357,19 @@ fn image_tools_restrict_inputs_and_return_only_previews() {
     assert!(summary.get("candidate").is_none());
     for image in &body[1..] {
         assert_eq!(image["mimeType"], "image/png");
+    }
+}
+
+#[test]
+fn preview_details_are_opt_in() {
+    let part: Part = serde_json::from_str(include_str!("../examples/collar.json")).unwrap();
+    let mesh = part.build().unwrap().glb();
+    let mut args = json!({"brush":{"camera":"front","x":192,"y":192,"radius":12},"operation":"sculpt","strength":0.5});
+    for count in [5, 8] {
+        let reply = visual("preview_region", args.clone(), &mesh, &[]).unwrap();
+        let body = reply["content"].as_array().unwrap();
+        assert_eq!(body.len(), count);
+        assert!(body[0]["text"].as_str().unwrap().len() < 1024);
+        args["detail"] = true.into();
     }
 }

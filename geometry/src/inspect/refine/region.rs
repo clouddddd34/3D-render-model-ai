@@ -6,6 +6,7 @@ use image::{Rgb, RgbImage};
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
+mod sculpt;
 const SIZE: usize = 384;
 const CAMERAS: [Camera; 4] = [
     Camera::Front,
@@ -53,12 +54,19 @@ pub enum Operation {
     Inflate,
     Fit,
     FitSheet,
+    GuidedHair,
+    Sculpt,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Review {
     pub images: Vec<String>,
+    pub detail: Option<String>,
+    pub original_detail: Option<String>,
+    pub changes: Option<String>,
+    pub flips: usize,
+    pub passes: usize,
     pub selected: usize,
     pub moved: usize,
     pub fragments: usize,
@@ -101,15 +109,34 @@ struct Hit {
     depth: f64,
     bary: V,
 }
-fn raster(src: &Analysis, points: &[[f32; 3]], frame: &Frame, camera: Camera) -> Check<Vec<Hit>> {
-    let projected: Vec<_> = points.iter().map(|&p| frame.pixel(p, camera)).collect();
+// A 2x crop rendered at 4x the sampling density supports native 4x inspection.
+fn raster(
+    src: &Analysis,
+    points: &[[f32; 3]],
+    frame: &Frame,
+    camera: Camera,
+    crop: Option<Brush>,
+) -> Check<Vec<Hit>> {
+    let side = if crop.is_some() { SIZE * 2 } else { SIZE };
+    let projected: Vec<_> = points
+        .iter()
+        .map(|&p| {
+            let mut pixel = frame.pixel(p, camera);
+            if let Some(b) = crop {
+                for (i, center) in [b.x, b.y].into_iter().enumerate() {
+                    pixel[i] = (pixel[i] - center as f64 - 0.5) * 4. + SIZE as f64;
+                }
+            }
+            pixel
+        })
+        .collect();
     let mut hits = vec![
         Hit {
             face: usize::MAX,
             depth: f64::NEG_INFINITY,
             bary: [0.; 3]
         };
-        SIZE * SIZE
+        side * side
     ];
     let mut budget = 50_000_000usize;
     for (face, ids) in src.faces.iter().enumerate() {
@@ -122,7 +149,7 @@ fn raster(src: &Analysis, points: &[[f32; 3]], frame: &Frame, camera: Camera) ->
         }
         let range = |k: usize| {
             (a[k].min(b[k]).min(c[k]) as usize)
-                ..(a[k].max(b[k]).max(c[k]).ceil() as usize).min(SIZE)
+                ..(a[k].max(b[k]).max(c[k]).ceil() as usize).min(side)
         };
         let (xs, ys) = (range(0), range(1));
         budget = budget
@@ -137,7 +164,7 @@ fn raster(src: &Analysis, points: &[[f32; 3]], frame: &Frame, camera: Camera) ->
                     continue;
                 }
                 let depth = a[2] + s * u[2] + t * v[2];
-                let hit = &mut hits[y * SIZE + x];
+                let hit = &mut hits[y * side + x];
                 if depth > hit.depth {
                     *hit = Hit {
                         face,
@@ -158,7 +185,10 @@ fn render(src: &Analysis, points: &[[f32; 3]], frame: &Frame, mask: &[f64]) -> C
         .iter()
         .map(|&camera| {
             let mut image = RgbImage::from_pixel(SIZE as u32, SIZE as u32, Rgb([24, 29, 39]));
-            for (pixel, h) in image.pixels_mut().zip(raster(src, points, frame, camera)?) {
+            for (pixel, h) in image
+                .pixels_mut()
+                .zip(raster(src, points, frame, camera, None)?)
+            {
                 if h.face == usize::MAX {
                     continue;
                 }
@@ -178,6 +208,59 @@ fn render(src: &Analysis, points: &[[f32; 3]], frame: &Frame, mask: &[f64]) -> C
             Ok(STANDARD.encode(texture::encode(&image)?))
         })
         .collect()
+}
+
+fn closeup(
+    src: &Analysis,
+    points: &[[f32; 3]],
+    frame: &Frame,
+    brush: Brush,
+    weights: &[f64],
+    heat: bool,
+) -> Check<(String, String)> {
+    let camera = brush.camera;
+    let side = (2 * SIZE) as u32;
+    let mut base = RgbImage::from_pixel(side, side, Rgb([24, 29, 39]));
+    let mut layer = base.clone();
+    let ns = normals(src, points);
+    let hits = raster(src, points, frame, camera, Some(brush))?;
+    for ((a, b), h) in base.pixels_mut().zip(layer.pixels_mut()).zip(hits) {
+        if h.face == usize::MAX {
+            continue;
+        }
+        let face = src.faces[h.face].map(|j| src.topology.canonical[j as usize] as usize);
+        let n = camera.project(std::array::from_fn(|k| dot(h.bary, face.map(|j| ns[j][k]))));
+        let light = 0.33 + 0.67 * dot(n, [-0.38, -0.56, 0.74]).clamp(0., 1.);
+        let color = if src.topology.labels[h.face] != src.topology.largest {
+            [255., 126., 89.]
+        } else {
+            [219., 227., 242.]
+        };
+        *a = Rgb(color.map(|c| (c * light) as u8));
+        let w = dot(h.bary, face.map(|j| weights[j])).clamp(0., 1.);
+        *b = if w == 0. {
+            *a
+        } else if heat {
+            // Linear displacement scale from cool cyan through yellow to red.
+            let start = [33., 193., 240.];
+            let mid = [255., 218., 60.];
+            let end = [255., 65., 50.];
+            let (lo, hi, t) = if w < 0.5 {
+                (start, mid, 2. * w)
+            } else {
+                (mid, end, 2. * w - 1.)
+            };
+            Rgb(std::array::from_fn(|k| {
+                ((lo[k] + t * (hi[k] - lo[k])) * (0.7 + 0.3 * light)) as u8
+            }))
+        } else {
+            Rgb([61., 237., 206.].map(|c| (c * light) as u8))
+        };
+    }
+    Ok((
+        STANDARD.encode(texture::encode(&base)?),
+        STANDARD.encode(texture::encode(&layer)?),
+    ))
 }
 
 fn neighbors(src: &Analysis) -> Vec<Vec<usize>> {
@@ -204,7 +287,7 @@ fn select(src: &Analysis, frame: &Frame, brush: Brush, graph: &[Vec<usize>]) -> 
     if brush.x >= SIZE || brush.y >= SIZE || !(1.0..=40.).contains(&brush.radius) {
         return Err("Choose a pixel in the view and a radius between 1 and 40 percent.");
     }
-    let h = raster(src, &src.points, frame, brush.camera)?[brush.y * SIZE + brush.x];
+    let h = raster(src, &src.points, frame, brush.camera, None)?[brush.y * SIZE + brush.x];
     let face = src
         .faces
         .get(h.face)
@@ -397,7 +480,12 @@ fn pack_edit(src: &Analysis, points: &[[f32; 3]]) -> Check<Vec<u8>> {
     let views = &src.doc["bufferViews"];
     let mut vertices = view(&views[0], src.bin)?.to_vec();
     let stride = vertices.len() / points.len();
-    let indices = view(&views[1], src.bin)?.to_vec();
+    let indices = src
+        .faces
+        .iter()
+        .flatten()
+        .flat_map(|i| i.to_le_bytes())
+        .collect();
     let texture = if stride == 32 {
         Some(view(&views[2], src.bin)?)
     } else {
@@ -430,7 +518,7 @@ pub fn review(
     strength: f64,
     references: &[(Camera, &[u8])],
 ) -> Check<Review> {
-    let src = read(bytes)?;
+    let mut src = read(bytes)?;
     if !(0.01..=1.0).contains(&strength)
         || src.points.len() > 1_000_000
         || src.faces.len() > 2_000_000
@@ -451,6 +539,11 @@ pub fn review(
     };
     let mut result = Review {
         images: Vec::new(),
+        detail: None,
+        original_detail: None,
+        changes: None,
+        flips: 0,
+        passes: 0,
         selected: mask.iter().filter(|&&v| v > 0.).count(),
         moved: 0,
         fragments: src.topology.components - 1,
@@ -460,6 +553,13 @@ pub fn review(
         normal_angle: None,
         candidate: None,
     };
+    if let Some(b) = brush {
+        let (image, overlay) = closeup(&src, &src.points, &frame, b, &mask, false)?;
+        result.original_detail = Some(image);
+        if op == Operation::Inspect {
+            result.detail = Some(overlay);
+        }
+    }
     if op == Operation::Inspect {
         result.images = render(&src, &src.points, &frame, &mask)?;
         return Ok(result);
@@ -470,7 +570,7 @@ pub fn review(
     let (lo, hi) = bounds(&src.points);
     let height = hi[1] as f64 - lo[1] as f64;
     let mut targets = vec![];
-    if op == Operation::FitSheet {
+    if matches!(op, Operation::FitSheet | Operation::GuidedHair) {
         let [(Camera::Front, bytes)] = references else {
             return Err("Supply one turnaround sheet in the front slot.");
         };
@@ -514,85 +614,84 @@ pub fn review(
     }
     let ns = normals(&src, &src.points);
     let original: Vec<V> = src.points.iter().map(|p| p.map(f64::from)).collect();
-    let mut changes = vec![[0.; 3]; graph.len()];
-    for (i, ring) in graph.iter().enumerate() {
-        if mask[i] == 0. || pinned[i] || ring.len() < 3 || len(ns[i]) < 0.5 {
-            continue;
+    let points = if matches!(
+        op,
+        Operation::Hair | Operation::GuidedHair | Operation::Smooth | Operation::Sculpt
+    ) {
+        let (updated, passes) =
+            sculpt::fair(&src, &graph, &mask, &pinned, op, strength, &targets, &frame)?;
+        result.passes = passes;
+        if matches!(op, Operation::Hair | Operation::GuidedHair) {
+            result.flips = sculpt::retessellate(&mut src, &updated, &graph, &mask, &pinned)?;
         }
-        let p = original[i];
-        let shortest = ring
-            .iter()
-            .map(|&j| len(sub(original[j], p)))
-            .fold(f64::INFINITY, f64::min);
-        let mut offset = 0.;
-        let mut sum = 0.;
-        for &j in ring {
-            let agreement = dot(ns[i], ns[j]);
-            let weight = if op == Operation::Hair {
-                (agreement + 0.2).max(0.)
-            } else {
-                agreement.max(0.).powi(4)
+        updated
+    } else {
+        result.passes = 1;
+        let mut changes = vec![[0.; 3]; graph.len()];
+        for (i, ring) in graph.iter().enumerate() {
+            if mask[i] == 0. || pinned[i] || ring.len() < 3 || len(ns[i]) < 0.5 {
+                continue;
+            }
+            let p = original[i];
+            let shortest = ring
+                .iter()
+                .map(|&j| len(sub(original[j], p)))
+                .fold(f64::INFINITY, f64::min);
+            let mut offset = 0.;
+            let mut sum = 0.;
+            for &j in ring {
+                let agreement = dot(ns[i], ns[j]);
+                let weight = agreement.max(0.).powi(4);
+                offset += weight * dot(sub(original[j], p), ns[i]);
+                sum += weight;
+            }
+            let laplace = offset / sum.max(1e-12);
+            let delta = match op {
+                Operation::Fit | Operation::FitSheet => {
+                    let mut d = [0.; 3];
+                    let mut counts = [0.; 3];
+                    for t in &targets {
+                        let k = if matches!(t.camera, Camera::Front | Camera::Rear) {
+                            0
+                        } else {
+                            2
+                        };
+                        d[k] += t.correction(sub(p, frame.center), height)[k];
+                        counts[k] += 1.;
+                    }
+                    [d[0] / counts[0], 0., d[2] / counts[2]]
+                }
+                Operation::Inflate => ns[i].map(|n| n * shortest * 0.24),
+                Operation::Define => ns[i].map(|n| -n * laplace * 0.65),
+                _ => unreachable!(),
             };
-            offset += weight * dot(sub(original[j], p), ns[i]);
-            sum += weight;
+            let scale = mask[i] * strength * (shortest * 0.30 / len(delta).max(1e-30)).min(1.);
+            changes[i] = delta.map(|v| v * scale);
         }
-        let laplace = offset / sum.max(1e-12);
-        let delta = match op {
-            Operation::Fit | Operation::FitSheet => {
-                let mut d = [0.; 3];
-                let mut counts = [0.; 3];
-                for t in &targets {
-                    let k = if matches!(t.camera, Camera::Front | Camera::Rear) {
-                        0
-                    } else {
-                        2
-                    };
-                    d[k] += t.correction(sub(p, frame.center), height)[k];
-                    counts[k] += 1.;
+        // Reduce the entire step if a thin triangle would be damaged.
+        let mut points = src.points.clone();
+        for attempt in 0..6 {
+            for (i, &id) in src.topology.canonical.iter().enumerate() {
+                let d = changes[id as usize];
+                if d != [0.; 3] {
+                    points[i] = std::array::from_fn(|k| {
+                        (original[i][k] + d[k] * 0.5f64.powi(attempt)) as f32
+                    });
                 }
-                [d[0] / counts[0], 0., d[2] / counts[2]]
             }
-            Operation::Inflate => ns[i].map(|n| n * shortest * 0.24),
-            Operation::Define => ns[i].map(|n| -n * laplace * 0.65),
-            Operation::Smooth => ns[i].map(|n| n * laplace * 0.8),
-            Operation::Hair => {
-                // Favor smoothing along the vertical flow of a hanging lock.
-                let mut flow = 0.;
-                let mut total = 0.;
-                for &j in ring {
-                    let edge = sub(original[j], p);
-                    let w = (edge[1] / len(edge).max(1e-20)).powi(2) * dot(ns[i], ns[j]).max(0.);
-                    flow += w * dot(edge, ns[i]);
-                    total += w;
-                }
-                ns[i].map(|n| n * (laplace + flow / total.max(1e-12)) * 0.7)
+            if src.faces.iter().all(|&f| {
+                let old = normal(&src.points, f);
+                let new = normal(&points, f);
+                len(old) == 0. || dot(old, new) > 0.25 * dot(old, old)
+            }) {
+                break;
             }
-            Operation::Inspect => unreachable!(),
-        };
-        let scale = mask[i] * strength * (shortest * 0.30 / len(delta).max(1e-30)).min(1.);
-        changes[i] = delta.map(|v| v * scale);
-    }
-    // Reduce the entire step if a thin triangle would be damaged.
-    let mut points = src.points.clone();
-    for attempt in 0..6 {
-        for (i, &id) in src.topology.canonical.iter().enumerate() {
-            let d = changes[id as usize];
-            if d != [0.; 3] {
-                points[i] =
-                    std::array::from_fn(|k| (original[i][k] + d[k] * 0.5f64.powi(attempt)) as f32);
+            if attempt == 5 {
+                return Err("This edit would collapse a triangle. Choose a smaller region.");
             }
         }
-        if src.faces.iter().all(|&f| {
-            let old = normal(&src.points, f);
-            let new = normal(&points, f);
-            len(old) == 0. || dot(old, new) > 0.25 * dot(old, old)
-        }) {
-            break;
-        }
-        if attempt == 5 {
-            return Err("This edit would collapse a triangle. Choose a smaller region.");
-        }
-    }
+        points
+    };
     for (i, p) in points.iter().enumerate() {
         if src.topology.canonical[i] as usize == i && *p != src.points[i] {
             result.moved += 1;
@@ -643,6 +742,25 @@ pub fn review(
     if total > 0. {
         result.normal_angle = Some(angles.map(|a| a / total));
     }
+    if matches!(
+        op,
+        Operation::Hair | Operation::GuidedHair | Operation::Smooth
+    ) && result.normal_angle.is_some_and(|[a, b]| b > a + 1e-6)
+    {
+        return Err(
+            "This pass increased local surface variation. Try a wider brush or lower strength.",
+        );
+    }
+    let displacement: Vec<_> = points
+        .iter()
+        .zip(&original)
+        .map(|(p, &q)| {
+            len(sub(p.map(f64::from), q)) * 100. / (frame.span * result.max_shift_percent)
+        })
+        .collect();
+    let (image, heat) = closeup(&src, &points, &frame, brush.unwrap(), &displacement, true)?;
+    result.detail = Some(image);
+    result.changes = Some(heat);
     result.candidate = Some(pack_edit(&src, &points)?);
     result.images = render(&src, &points, &frame, &vec![0.; graph.len()])?;
     Ok(result)
@@ -689,6 +807,7 @@ mod tests {
             Operation::Define,
             Operation::Hair,
             Operation::Inflate,
+            Operation::Sculpt,
         ] {
             let r = review(&bytes, Some(pick()), op, 0.8, &[]).unwrap();
             assert!(r.moved > 0 && r.moved <= inspected.selected);
@@ -699,6 +818,70 @@ mod tests {
                     assert_eq!(src.points[i], after.points[i]);
                 }
             }
+        }
+    }
+    #[test]
+    fn detailed_views_and_movement_map_match_the_selected_camera() {
+        let bytes = fixture();
+        let selection = review(&bytes, Some(pick()), Operation::Inspect, 1., &[]).unwrap();
+        let edit = review(&bytes, Some(pick()), Operation::Sculpt, 0.8, &[]).unwrap();
+        assert_eq!(selection.original_detail, edit.original_detail);
+        assert!(selection.changes.is_none());
+        assert_ne!(edit.original_detail, edit.detail);
+        let decode = |s: &Option<String>| {
+            texture::decode(&STANDARD.decode(s.as_ref().unwrap()).unwrap()).unwrap()
+        };
+        let heat = decode(&edit.changes);
+        let clay = decode(&edit.detail);
+        assert_eq!(heat.dimensions(), (768, 768));
+        assert_ne!(heat.get_pixel(384, 384), clay.get_pixel(384, 384));
+        assert_eq!(heat.get_pixel(1, 1), clay.get_pixel(1, 1));
+    }
+
+    #[test]
+    fn hair_reduces_noise_and_preserves_the_unselected_patch() {
+        let mut positions = Vec::new();
+        let mut triangles = Vec::new();
+        for y in 0..31u32 {
+            for x in 0..31u32 {
+                positions.push([
+                    x as f32,
+                    y as f32,
+                    if (x * 7 + y * 19) % 11 < 4 { 0.36 } else { 0. },
+                ]);
+                let i = y * 31 + x;
+                if y < 30 && x < 30 {
+                    triangles.extend([[i, i + 1, i + 32], [i, i + 32, i + 31]]);
+                }
+            }
+        }
+        let bytes = crate::Mesh {
+            positions,
+            triangles,
+        }
+        .glb();
+        let src = read(&bytes).unwrap();
+        let b = Brush {
+            radius: 30.,
+            ..pick()
+        };
+        let result = review(&bytes, Some(b), Operation::Hair, 1., &[]).unwrap();
+        let after = read(result.candidate.as_ref().unwrap()).unwrap();
+        assert_eq!(result.passes, 20);
+        let [before_angle, after_angle] = result.normal_angle.unwrap();
+        assert!(after_angle < before_angle * 0.8);
+        assert!(result.max_shift_percent <= 1.401);
+        let mask = select(&src, &Frame::new(&src.points).unwrap(), b, &neighbors(&src)).unwrap();
+        for (i, &w) in mask.iter().enumerate() {
+            if w == 0. {
+                assert_eq!(src.points[i], after.points[i]);
+            }
+        }
+        for (&old, &new) in src.faces.iter().zip(&after.faces) {
+            if old != new {
+                assert!(old.into_iter().chain(new).all(|v| mask[v as usize] > 0.));
+            }
+            assert!(normal(&after.points, new)[2] > 0.);
         }
     }
     #[test]

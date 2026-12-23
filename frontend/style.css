@@ -324,7 +324,7 @@ strong { font-weight: 600; }
 .region-layout { display: grid; grid-template-columns: 1fr 260px; gap: 16px; margin-top: 12px; }
 .region-views { min-width: 0; align-self: start; }
 .region-zoom { position: absolute; top: 8px; right: 8px; min-width: 42px; }
-.region-canvas { position: relative; overflow: hidden; display: grid; place-items: center; height: clamp(230px, 100vh - 258px, 480px); background: #181d27; border-radius: 6px; }
+.region-canvas { position: relative; overflow: hidden; display: grid; place-items: center; height: clamp(154px, 96vh - 234px, 476px); background: #181d27; border-radius: 6px; }
 .region-canvas img { display: block; position: absolute; height: 100%; cursor: crosshair; user-select: none; }
 .region-canvas span { position: absolute; bottom: 8px; padding: 4px 8px; background: #101624dc; border-radius: 4px; }
 .region-thumbs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 6px; }
@@ -338,3 +338,11 @@ strong { font-weight: 600; }
 .region-file { display: flex; gap: 4px; }
 .region-file button:first-child { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
 @media (max-width: 850px) { .region-canvas { max-height: 50vw; } }
+.region-editor[open] { display: flex; flex-direction: column; overflow: hidden; }
+.region-editor .region-layout { min-height: 0; }
+.region-editor .region-settings { min-height: 0; max-height: clamp(240px, 96vh - 146px, 590px); overflow-y: auto; padding-right: 6px; scrollbar-width: thin; }
+.region-settings > * { flex-shrink: 0; }
+.movement-scale { display: grid; gap: 4px; grid-template-columns: 1fr auto; }
+.movement-scale div, .movement-scale small { grid-column: span 2; }
+.movement-scale div { height: 6px; border-radius: 3px; background: linear-gradient(to right, #21c1f0, #ffda3c, #ff4132); }
+.movement-scale small { color: var(--secondary); font-size: 12px; }

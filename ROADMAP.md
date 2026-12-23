@@ -23,7 +23,7 @@ Our goal is a local 3D studio where creators can generate, inspect, correct, and
 | 6.2 · Select | Click a visible surface, follow connected edges across UV seams and adjust a soft radius | Paint, subtract and persist multiple masks. |
 | 6.3 · Refine | Smooth one region with normal-aware weights and pinned defect edges | Tune larger edits while retaining sharp folds. |
 | 6.4 · Fit views | Use separate images or one spaced turnaround sheet to adjust horizontal contours in a selected region | Handle occlusion, inconsistent poses and internal silhouettes. Test on real paired photography. |
-| 6.5 · Hair | Reduce surface noise on a selected hanging lock and inspect detached pieces | Rebuild missing locks and distinguish intentional strands from debris. |
+| 6.5 · Hair | [Multi-pass hair cleanup, guided outlines, local edge flips, native close-ups and movement maps](geometry/PHASE6.md) | Rebuild missing locks and distinguish intentional strands from debris. |
 | 6.6 · Anatomy | Sharpen existing features or add local volume to manually selected areas | Research landmarks, topology changes for fused fingers and reconstruction of missing anatomy. |
 
 The Ultra character generated at 257³ with seed 42 remains the unchanged local benchmark. The [assistant interface](geometry/ASSISTANTS.md) shares the editor's Rust implementation. Saving an assistant suggestion stays under creator control.

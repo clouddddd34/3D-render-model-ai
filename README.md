@@ -19,7 +19,9 @@
 
 Creator3D Studio turns a reference image into a textured 3D model on a Windows PC. **Skeuos** is the Rust engine that checks the mesh, previews repairs, and refines its surface and texture. After setup, the generation workflow runs locally without Python or a paid inference API.
 
-**Phase 6 preview · Edit one region at a time**
+**Phase 6.5 preview · Edit one region at a time**
+
+Try **Hair cleanup** on a selected lock or guide its outline with a turnaround sheet. Compare the result at 4× and use **Movement** to see which vertices shifted. [See the benchmark and remaining defects](geometry/PHASE6.md#reproduce-the-hair-benchmark).
 
 [Roadmap](ROADMAP.md) · [Quality benchmarks](geometry/PHASE5.md) · [Four-view results](geometry/PHASE4.md) · [AI tools](geometry/ASSISTANTS.md) · [Skeuos CLI](geometry/README.md) · [Project history](PROJECT_STATUS.md)
 

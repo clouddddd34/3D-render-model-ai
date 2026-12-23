@@ -37,7 +37,7 @@ For example, on the Phase 5 Ultra character, pass this to `preview_region` for a
 {"brush":{"camera":"rear","x":192,"y":65,"radius":9},"operation":"hair","strength":0.8}
 ~~~
 
-Operations are `smooth`, `hair`, `define`, `inflate`, `fit` and `fitSheet`. Camera names are `front`, `positiveX`, `rear`, and `negativeX`. Strength ranges from 0.01 to 1 and radius from 1 to 40. Each call starts with the original mesh.
+Operations are `smooth`, `hair`, `guidedHair`, `sculpt`, `define`, `inflate`, `fit` and `fitSheet`. For `guidedHair`, supply a turnaround with the same host flags as `fitSheet`. Add `"detail": true` to `preview_region` to append three PNGs from the selected angle in order of before, after and movement. These close-ups may show more detail to the client. The default remains four views. Camera names are `front`, `positiveX`, `rear`, and `negativeX`. Strength ranges from 0.01 to 1 and radius from 1 to 40. Each call starts with the original mesh.
 
 The host may supply reference images at startup. Use `--front turnaround.png` alone for `fitSheet`. For `fit`, combine a front or rear image and a side view. Other operations ignore the images. Each reference has a 16 MiB file limit for MCP. The assistant cannot supply a path or commit changes.
 
