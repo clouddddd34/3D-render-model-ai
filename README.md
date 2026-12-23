@@ -9,6 +9,9 @@
   <a href="#run-studio-on-windows">Set up Studio</a> ·
   <a href="geometry/PHASE9.md#run-the-character-gallery">Run the CPU demo</a> ·
   <a href="geometry/PHASE9.md">Character guide</a> ·
+  <a href="geometry/PHASE9.md#phase-93f--head-shape-and-profile">Head shape</a> ·
+  <a href="geometry/PHASE9.md#phase-93g--illustrated-eyes">Illustrated eyes</a> ·
+  <a href="geometry/PHASE9.md#phase-93h--cel-lighting-and-outlines">Cel lighting</a> ·
   <a href="geometry/PHASE7.md">Scripted modeling</a> ·
   <a href="ROADMAP.md">Roadmap</a>
 </p>
@@ -21,6 +24,14 @@
 
 The animation uses Skeuos geometry and the exported mouth poses. The gallery adds a blink, a glance and a camera orbit. [View still frames](docs/characters/ember.png) or [generate the two sample characters on CPU](geometry/PHASE9.md#run-the-character-gallery) with Rust. The examples need no model weights or private reference files.
 
+### Light the face in real time
+
+![Ember in the standard material and two Cel lighting directions, then turning and blinking](docs/characters/ember-cel.png)
+
+*Top row, the standard GLB material, Cel with the light on the left, then Cel with the light on the right. Bottom row, the same rig turns 22° and blinks. These frames use Studio's WebGL shader.*
+
+In **Preview expressions**, switch **Texture** to **Cel**. Move the light across the face, soften the shadow edge and set the outline width. **Save expression rig** remembers the lighting in Studio. Other GLB viewers use the textured material and keep the animation. [Try it on Tide or reproduce these renders](geometry/PHASE9.md#phase-93h--cel-lighting-and-outlines).
+
 ### From painted features to moving surfaces
 
 | Source in clay | Sculpted and rigged | Jaw open |
@@ -30,6 +41,16 @@ The animation uses Skeuos geometry and the exported mouth poses. The gallery add
 In Studio, select a textured, unrigged A-pose character. Choose **Align facial features**, mark the four eye corners, two mouth corners and chin, then choose **Fit view → Preview sculpt → Preview expressions**. Use **Gaze** to move the eyes together or separately. **Play speech** previews a timed sequence of mouth poses. **Save expression rig** creates a separate copy with the neutral face at rest.
 
 The front image leaves depth uncertain. Check the profile before saving. Speech uses supplied timings and does not analyze audio. [See the controls, file format and validation results](geometry/PHASE9.md).
+
+**Fit the profile.** Open [Head shape](geometry/PHASE9.md#phase-93f--head-shape-and-profile) to adjust cheek width, jaw width and lower-face length. With a side drawing, mark the bridge, nose tip, lip seam and chin pad. [Compare Lumen's results](geometry/ANIME_FACE.md#phase-93f--test-the-head-shape) or [generate the five-angle viewer](geometry/ANIME_FACE.md#run-the-comparison).
+
+### Illustrated eyes
+
+![Tide with the original eyes, gold illustrated irises, then a sideways glance during a head turn](docs/characters/tide-eyes.png)
+
+*From left to right, the source eye texture on the rig, the new illustrated style, and a 26° turn with raised brows and sideways gaze.*
+
+In **Preview sculpt → Eyes**, enable **Illustrated eyes**. Choose an iris color and adjust size, highlights, lashes and brow depth. Use **Preview expressions** to check blinks and gaze. The style travels with the exported expression rig. [Try the settings and see the blink sequence](geometry/PHASE9.md#phase-93g--illustrated-eyes).
 
 ## Explore the tools
 

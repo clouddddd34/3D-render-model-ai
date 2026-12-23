@@ -3,16 +3,17 @@ import * as T from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { addLighting, disposeModel, studioColors } from './scene';
+import { celPass, defaultCel, readCel, type Cel } from './cel';
 
-export type Shading = 'Material' | 'Clay';
+export type Shading = 'Material' | 'Clay' | 'Cel';
 export type CameraAngle = 'front' | 'rear' | 'positiveX' | 'negativeX';
 const directions: Record<CameraAngle, [number, number, number]> = {
   front: [0, 0, 1], rear: [0, 0, -1], positiveX: [1, 0, 0], negativeX: [-1, 0, 0],
 };
-export interface MeshStats { vertices: number; triangles: number; joints?: number; expressions?: boolean; speech?: boolean }
+export interface MeshStats { vertices: number; triangles: number; joints?: number; expressions?: boolean; speech?: boolean; cel?: Cel }
 export interface Pose { joint: string; degrees: number; skeleton: boolean; weights?: Record<string, number>; speaking?: boolean }
 export interface Defects { open: number[][]; multiple: number[][]; winding: number[][]; truncated: boolean }
-interface DisplayOptions { shading: Shading; wireframe: boolean; defects?: Defects; pose?: Pose }
+interface DisplayOptions { shading: Shading; wireframe: boolean; defects?: Defects; pose?: Pose; cel?: Cel }
 
 function drawAxes(canvas: HTMLCanvasElement, camera: T.Camera) {
   const ctx = canvas.getContext('2d');
@@ -44,7 +45,8 @@ function drawAxes(canvas: HTMLCanvasElement, camera: T.Camera) {
   }
 }
 
-export function Viewport({ model, shading, wireframe, frameRequest, onStats, onError, defects, preserveView, viewRequest, pose, faceRequest }: {
+export function Viewport({ model, shading, wireframe, frameRequest, onStats, onError, defects, preserveView, viewRequest, pose, faceRequest, cel }: {
+  cel?: Cel;
   faceRequest?: number;
   pose?: Pose;
   viewRequest?: { angle: CameraAngle };
@@ -65,7 +67,7 @@ export function Viewport({ model, shading, wireframe, frameRequest, onStats, onE
   focusFace.current = faceRequest;
   const initialAngle = useRef(viewRequest?.angle);
   const display = useRef<DisplayOptions>({ shading, wireframe });
-  display.current = { shading, wireframe, defects, pose };
+  display.current = { shading, wireframe, defects, pose, cel };
 
   useEffect(() => {
     const element = host.current!;
@@ -95,6 +97,7 @@ export function Viewport({ model, shading, wireframe, frameRequest, onStats, onE
     const clay = new T.MeshStandardMaterial({ color: colors.surface, roughness: 0.85 });
     const wire = new T.MeshBasicMaterial({ color: colors.surface, wireframe: true });
     const originals = new Map<T.Mesh, T.Material | T.Material[]>();
+    const passes = new Map<T.Mesh, ReturnType<typeof celPass>>();
     let content: T.Object3D | undefined;
     let helper: T.SkeletonHelper | undefined;
     let bounds: T.Sphere | undefined;
@@ -163,7 +166,11 @@ export function Viewport({ model, shading, wireframe, frameRequest, onStats, onE
             mesh.morphTargetInfluences[index] = options.pose?.weights?.[name] ?? 0;
           }
         }
-        mesh.material = options.wireframe ? wire : options.shading === 'Clay' ? clay : original;
+        const active = options.shading === 'Cel' && !options.wireframe;
+        const pass = passes.get(mesh);
+        pass?.update(active ? options.cel ?? defaultCel : undefined);
+        mesh.material = options.wireframe ? wire : options.shading === 'Clay' ? clay :
+          active && pass ? pass.fill : original;
       }
       needsRender = true;
     }
@@ -240,6 +247,16 @@ export function Viewport({ model, shading, wireframe, frameRequest, onStats, onE
           }
         }
       });
+      // Attach the outline after traversal so it never counts as model geometry.
+      for (const [mesh, source] of originals) {
+        if (stats.expressions && mesh instanceof T.SkinnedMesh && source instanceof T.MeshStandardMaterial &&
+            source.map && mesh.userData.eyeSpacing && mesh.userData.faceCenter) {
+          const pass = celPass(mesh, source);
+          pass.resize(element.clientWidth, element.clientHeight);
+          passes.set(mesh, pass);
+          stats.cel = readCel(mesh.userData.skeuosCel);
+        }
+      }
       style(display.current);
       if (preserveView && orbit.current) {
         camera.position.copy(orbit.current.position);
@@ -261,6 +278,7 @@ export function Viewport({ model, shading, wireframe, frameRequest, onStats, onE
       const height = element.clientHeight;
       if (!width || !height) return;
       renderer.setSize(width, height);
+      for (const pass of passes.values()) pass.resize(width, height);
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
       needsRender = true;
@@ -299,6 +317,7 @@ export function Viewport({ model, shading, wireframe, frameRequest, onStats, onE
       clearMarkers();
       controls.dispose();
       helper?.dispose();
+      for (const pass of passes.values()) pass.dispose();
       if (content) {
         for (const [mesh, original] of originals) mesh.material = original;
         disposeModel(content);
@@ -312,7 +331,7 @@ export function Viewport({ model, shading, wireframe, frameRequest, onStats, onE
     };
   }, [model, onStats, onError, preserveView]);
 
-  useEffect(() => { actions.current?.style({ shading, wireframe, defects, pose }); }, [shading, wireframe, defects, pose]);
+  useEffect(() => { actions.current?.style({ shading, wireframe, defects, pose, cel }); }, [shading, wireframe, defects, pose, cel]);
   useEffect(() => { actions.current?.frame(); }, [frameRequest]);
   useEffect(() => { if (faceRequest) actions.current?.face(); }, [faceRequest]);
   useEffect(() => {

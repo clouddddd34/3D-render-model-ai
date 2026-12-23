@@ -432,6 +432,15 @@ strong { font-weight: 600; }
 .sculpt-options span { display: flex; justify-content: space-between; text-transform: capitalize; }
 .sculpt-options input { margin: 0; width: 100%; accent-color: var(--accent); }
 .sculpt-options output { font-variant-numeric: tabular-nums; }
+.profile-editor { display:grid; grid-template-columns: minmax(0,1fr) 230px; gap:18px; max-width:780px; margin:auto; }
+.head-options { max-height:clamp(300px,100vh - 190px,490px); overflow-y:auto; align-content:start; padding-right:4px; }
+.head-options .match-front { display:flex; gap:6px; align-items:center; }
+.head-options input[type=checkbox] { width:auto; }
+.head-options .face-tools button { flex:1 0 auto; padding-inline:4px; font-size:12px; }
+.head-options input[type=color] { height:26px; padding:1px; cursor:pointer; }
+.head-options span { text-transform:none; }
+.cel-controls { padding: 8px 0; border-top: 1px solid var(--divider); }
+.cel-controls span { text-transform:none; }
 .expression-layout { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 14px; align-items: center; }
 .expression-layout .viewport-stage { height: clamp(310px, 100vh - 176px, 620px); }
 .expression-controls { padding: 0; }

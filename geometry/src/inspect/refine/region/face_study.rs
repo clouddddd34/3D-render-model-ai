@@ -298,6 +298,7 @@ fn expression_round_trip() {
     if let Some(dir) = &dir {
         fs::create_dir(dir).unwrap();
         fs::write(dir.join("expression.glb"), &result).unwrap();
+        face::turntable::review(&read(&src).unwrap(), &model, &guides, dir);
     }
     let frame = face_frame();
     for (name, weights) in [

@@ -17,6 +17,10 @@ Our goal is a local 3D studio where creators can generate, inspect, correct, and
 | Skeuos Phase 7 · AI-operated modeling | Scripted solids and assemblies, reference comparison, subdivision, face and region modeling, fit checks and reversible edits in Studio | [Modeling guide and acceptance checks](geometry/PHASE7.md) |
 | Skeuos Phase 8 · Iterative creation | Assistant plans and bounded revisions, local profile fitting, per-view evaluation, rollback and explicit approval | [Manual and assisted comparisons](geometry/PHASE8.md#reproduce-the-comparison) |
 | Skeuos Phase 9.1–9.3d · Characters | Body rigging, guided facial sculpting, gaze, modeled teeth and tongue, timed speech and animated GLB export | [Run the illustrated gallery](geometry/PHASE9.md#run-the-character-gallery) |
+| Skeuos Phase 9.3e · Face study | Five-angle comparisons, reference overlays and eyelid contact during head turns | [Review the evidence](geometry/ANIME_FACE.md) |
+| Skeuos Phase 9.3f · Head proportions | Cheek and jaw widths, lower-face length, front height matching and optional side fitting | [Fit a head in Studio](geometry/PHASE9.md#phase-93f--head-shape-and-profile) |
+| Skeuos Phase 9.3g · Illustrated eyes | Layered iris color and highlights, lid-mounted lashes, brow relief and partial blink tests | [Try the eye controls](geometry/PHASE9.md#phase-93g--illustrated-eyes) |
+| Skeuos Phase 9.3h · Cel lighting | Live light direction, shadow edge, softness, outlines and portable Studio settings | [Compare lighting on a moving rig](geometry/PHASE9.md#phase-93h--cel-lighting-and-outlines) |
 
 ## Phase 6 progress
 
@@ -52,6 +56,8 @@ The Ultra character generated at 257³ with seed 42 remains the unchanged local 
 [Phase 9.2](geometry/PHASE9.md#phase-92--fit-a-character) fits a 15-joint skeleton to supported A poses. Studio previews joint motion and saves a separate rigged model. The CLI also accepts manual joint placement.
 
 [The facial detail study](geometry/FACIAL_DETAIL.md) led to seven-point alignment, a neutral sculpt and moving lids and lips. [Phase 9.3d](geometry/PHASE9.md#phase-93d--gaze-and-speech) adds gaze, teeth, tongue and timed speech. The exported GLB has 15 facial morph targets. [See the checks on Ultra, Ember and Tide](geometry/PHASE9.md#character-checks). Separate fingers, profile validation and more varied generated characters remain open.
+
+[Phase 9.3e](geometry/ANIME_FACE.md) adds a repeatable visual comparison and fixes the blink seam in newly exported rigs. [Phase 9.3f](geometry/ANIME_FACE.md#phase-93f--test-the-head-shape) tests paired fitting on Lumen. [Phase 9.3g](geometry/PHASE9.md#phase-93g--illustrated-eyes) adds optional illustrated eyes. [Phase 9.3h](geometry/ANIME_FACE.md#phase-93h--move-the-light) adds live Cel lighting and outlines. Next, prototype editable hair and check how it frames the brow (9.3i). Follow that with expressive corrections, physics, VRM and a likeness review. The proposed order then returns to hands and fingers (9.4), full-body anatomy (9.5) and clothing (9.6).
 
 ## Longer-term direction
 

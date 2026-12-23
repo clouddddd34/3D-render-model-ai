@@ -1,6 +1,6 @@
 # Phase 9 · Character rigging
 
-[Studio workflow](#studio-workflow) · [CPU gallery](#run-the-character-gallery) · [Speech cues](#write-a-speech-clip) · [Checks](#character-checks) · [Body fitting](#phase-92--fit-a-character) · [Manual rigging](#phase-91--manual-rigging)
+[Studio workflow](#studio-workflow) · [Cel lighting](#phase-93h--cel-lighting-and-outlines) · [Illustrated eyes](#phase-93g--illustrated-eyes) · [CPU gallery](#run-the-character-gallery) · [Speech cues](#write-a-speech-clip) · [Checks](#character-checks) · [Body fitting](#phase-92--fit-a-character) · [Manual rigging](#phase-91--manual-rigging)
 
 ![Ember in a neutral pose, a wink and a rounded speech pose](../docs/characters/ember.png)
 
@@ -13,7 +13,118 @@
 3. **Check the neutral face.** Choose **Preview sculpt**. Inspect the front and both 35° views in Clay and Texture. Adjust feature depth and subdivision, then choose **Update preview**. For a static model, choose **Save sculpted copy** here.
 4. **Build the moving surfaces.** Stay in the sculpt preview. Keep the built-in speech demo or choose **Load speech JSON**. Select **Preview expressions**. Skeuos rebuilds the eyelid and lip contours, adds the mouth interior, fits the skeleton and writes the animation.
 5. **Test the rig.** Choose **Frame face**. Blink one eye at a time, turn the head and use **Gaze**. Disable **Link eyes** to move each eye separately. Play the speech clip and check the mouth from both sides. **Stop speech** restores the manual mouth controls. **Reset face** clears facial weights and stops playback.
-6. **Keep the result.** Choose **Save expression rig**, then **Export GLB** from the library. The GLB opens at rest and includes the timed clip. Current slider values and camera angles are temporary. Return to the original for further mesh edits.
+6. **Keep the result.** Choose **Save expression rig**, then **Export GLB** from the library. The GLB opens at rest and includes the timed clip. Pose weights and camera angles are temporary. Return to the original for further mesh edits.
+
+## Phase 9.3h · Cel lighting and outlines
+
+![Tide under the standard material and two directions of cel lighting, then a head turn and blink](../docs/characters/tide-cel.png)
+
+*Top row, the standard material followed by Cel with the light at −38° and +55°. Bottom row, a −22° head turn with the eyes open, half shut and closed. Both rows use the exported rig.*
+
+1. Choose **Preview expressions → Cel** from the shading menu. Both source eyes and [illustrated eyes](#phase-93g--illustrated-eyes) work. Drag **Turn head** while adjusting the light. The light direction is relative to the camera.
+2. Set **Outline** to zero to inspect the silhouette. Try a half blink and an open jaw, then restore the line width. Use **Reset lighting** to return to the preset.
+3. Keep **Cel** selected when choosing **Save expression rig** to store these settings. Studio restores them when you select the copy. Saving in Texture, Wire or Clay keeps the standard material without a Cel preset.
+4. In the library, **View → Cel** previews lighting on existing expression rigs. Library changes are temporary. **Restore saved lighting** returns to a stored preset. **Export GLB** always copies the saved file.
+
+| Control | JSON field | Range | What changes |
+| --- | --- | --- | --- |
+| Light direction | `light` | −90° to 90° | Negative values put the light on the left. Zero lights the face from above the camera. |
+| Shadow edge | `threshold` | 0.05–0.85 | Higher values put more of the face in shadow. |
+| Softness | `softness` | 0.01–0.32 | Sets the width of the transition between lit and shaded areas. |
+| Outline | `outline` | 0–3 CSS pixels | Sets the projected line width as you zoom. Zero disables the outline pass. |
+
+The [Studio shader](../frontend/cel.ts) uses the same skin and morph weights for both passes. It smooths the lighting normals across the cheeks and uses the animated surface for secondary nose detail. The outline follows the silhouette and skips the central face. Illustrated eyes gain a light-dependent reflection over the painted glints. This is a stylized lighting model. Hair and clothing do not cast shadows onto the skin.
+
+### Reproduce the Cel preview
+
+The [gallery](#run-the-character-gallery) includes `cel.glb` in both character folders. To apply a different preset, edit a copy of [cel.json](examples/cel.json), keep all four fields and give the result a new filename. Run from the repository root.
+
+```powershell
+cargo run --locked --manifest-path geometry/Cargo.toml -- cel-style character-gallery/ember/illustrated.glb geometry/examples/cel.json character-gallery/ember/relit.glb
+node geometry/tests/ultra-rig.mjs --expressions character-gallery/ember/relit.glb --sample
+node geometry/tests/cel-render.mjs character-gallery/ember/relit.glb character-gallery/ember/lighting.png
+```
+
+The Rust step writes `meshes[0].extras.skeuosCel`. The gallery test checks that the entire binary buffer and all other JSON fields match the expression rig. External viewers can ignore the extra settings and render the standard material. A viewer needs the Studio shader to reproduce the exact lighting.
+
+The last two commands use the project's npm dependencies. The [WebGL test](tests/cel-render.mjs) uses local headless Chrome with a temporary profile. Set `CHROME_PATH` if Chrome is outside the default Windows location. Use a trusted local gallery GLB. The test compares pixels after a light sweep, switching off outlines, turning the head and blinking. It also switches back to the original material and checks that the frame matches.
+
+## Phase 9.3g · Illustrated eyes
+
+![Ember with the source eye texture, illustrated turquoise irises, and a glance during a head turn](../docs/characters/ember-eyes.png)
+
+*The first two frames share the same camera and expression. The third shows raised brows and a sideways glance at 26°.*
+
+1. From **Preview sculpt**, choose **Eyes → Illustrated eyes**. The neutral sculpt still shows the source texture. Choose **Preview expressions** to build the new eyes.
+2. Switch between **Texture** and **Clay**. Look for the lifted upper lid and the arch beneath the original eyebrow paint. Move **Blink** halfway and try **Gaze** in each direction.
+3. Choose **Back to sculpt** to change the style. Choose **Save expression rig** to keep the illustrated version. **Save static sculpt** keeps the source eyes.
+
+| Studio control | JSON key | Range | Effect |
+| --- | --- | --- | --- |
+| Iris color | `iris` | Three RGB bytes | Sets the base pigment for both irises. The upper shadow and lighter lower arc vary the final color. |
+| Iris size | `size` | 0.75–1.20 | Scales the iris and pupil inside the same opening. The lids can cover part of a large iris. |
+| Highlights | `shine` | 0–1 | Controls the bright reflected spots. Zero removes the spots and retains the pigment gradient. |
+| Lashes | `lashes` | 0–1 | Adds a raised upper lash line with tapered outer tips and a lighter lower rim. Zero keeps the base lid. |
+| Brow depth | `brows` | 0–1 | Adds relief beneath the brow. The original painted brow stays in place on the moving skin. |
+
+The [example settings](examples/illustrated-eyes.json) give both eyes a gold iris. Omit `eye_style` to keep the source treatment. An empty `eye_style` object selects the illustrated defaults. The optional `head` and `eye_style` objects can appear together. Only `expression-rig` accepts illustrated eyes.
+
+After [generating the gallery](#run-the-character-gallery), run this from the repository root. Use a new GLB filename each time. The Three.js check uses the project's npm dependencies.
+
+```powershell
+cargo run --locked --manifest-path geometry/Cargo.toml -- expression-rig character-gallery/tide/guides.json character-gallery/tide/source.glb character-gallery/tide/front.png character-gallery/tide/gold.glb geometry/examples/illustrated-eyes.json
+node geometry/tests/ultra-rig.mjs --expressions character-gallery/tide/gold.glb --sample
+```
+
+Each gallery folder also contains `illustrated.glb`, its exact `illustrated.json` recipe, `eyes.png`, `eye-blinks.png` and `eye-coverage.json`. The GLB stores the resolved settings under `meshes[0].extras.eyeStyle`. The painted highlights follow gaze. Cel mode adds a separate moving reflection. [See the partial blink test and its limits](ANIME_FACE.md#phase-93g--check-the-eyes).
+
+## Phase 9.3f · Head shape and profile
+
+Use this step when the eyes line up but the chin is too long, the cheeks are too wide or the nose looks flat in profile. A side drawing is optional. [See the comparison on Lumen](ANIME_FACE.md#phase-93f--test-the-head-shape).
+
+1. Select **Align facial features**, fit all seven front guides and choose **Preview sculpt → Head shape**. Keep the original visible on the left. Use a level front view with neutral lips.
+2. Enable **Match front heights** to set the mouth and chin heights from the drawing, normalized by eye spacing. Leave it off for manual changes alone. **Cheek width**, **Jaw width** and **Lower face length** accept −12% to +12%. Negative values narrow or shorten the face. Start with small adjustments. The percent is the control strength before smooth falloff across the surface.
+3. To fit depth, choose **Choose profile**. Click the middle of the side face in the image, or use the full image. Set the direction the nose points. Mark the **bridge at eye level**, **nose tip**, **lip seam** and **forward chin pad** in that order. The last mark belongs above the bottom edge of the chin. Click a numbered button to correct a mark. Select **Use these marks**.
+4. Choose **Update preview**. Inspect the matching profile and move **Profile overlay** to compare both meshes with the drawing. Check the face from both 35° views with the overlay off. The three residuals measure remaining horizontal differences at the fitted nose, lips and chin in drawing pixels. A low residual cannot establish likeness at other angles.
+5. Choose **Preview expressions** to build the moving surfaces on this shape or **Save sculpted copy** for the neutral surface. Changing the shape or accepting new side marks discards the old preview. **Reset settings** clears both the depth and shape controls. **Save guides** stores the front alignment only. The side marks stay in the current dialog.
+
+The [Skeuos shape pass](src/inspect/refine/region/face/sculpt/head.rs) modifies a supported existing head. It applies the original depth relief, then adjusts the lower face relative to the eye line. The side fit uses the bridge as the horizontal origin and the bridge-to-mouth height for independent scale. It samples the forward surface near the centerline, then smoothly distributes the three depth corrections. The side pass keeps the adjusted front coordinates fixed.
+
+**Limits.** Use an upright, near-orthographic profile of the same character, with at least 12 pixels vertically between the bridge and mouth. If the nose points the wrong way, the marks cross, the depth change exceeds 20% of the eye spacing, or a visible layer would cross another, check the marks. Leave the profile unset if features are hidden. The safeguards check sampled visibility and triangle quality. Connected hair, high collars and merged neck geometry may still deform, especially with larger width changes. Check the original and preview before saving.
+
+### Reproduce the paired fit
+
+From the repository root, choose a new directory. The [controlled study](src/inspect/refine/region/face/gallery/proportion_study.rs) creates the original mesh, two references, front guides, shape settings, a neutral GLB, an expression rig, renders and measurements.
+
+```powershell
+$env:SKEUOS_HEAD_DIR = Join-Path $PWD 'lumen'
+cargo test --manifest-path geometry/Cargo.toml --locked --lib proportion_study -- --ignored --nocapture
+cargo run --manifest-path geometry/Cargo.toml --locked -- sculpt-face lumen/guides.json lumen/source.glb lumen/front.png lumen/replay lumen/relief.json
+node geometry/tests/ultra-rig.mjs --expressions lumen/rig.glb --sample
+```
+
+Both CLI face exporters accept this optional `head` object in the existing relief JSON. The example below uses Lumen's specific side drawing. Coordinates start at the top left, with X increasing rightward and Y increasing downward. The engine reads the numeric annotations directly. No side-image path or detector is required to replay them.
+
+```json
+{
+  "eyes": 0.8, "nose": 0.55, "lips": 0.7, "cheeks": 0.3, "detail": 2,
+  "head": {
+    "match_front": true, "cheek_width": 0, "jaw_width": -0.05, "length": 0,
+    "profile": {
+      "size": [384, 384], "facing_left": true,
+      "marks": [[112.5,188.5], [101.5,234.5908], [127.5,266.62], [141.5,293.4784]]
+    }
+  }
+}
+```
+
+Omit `profile` to use front proportions alone. Omit `head` to reproduce the original depth sculpt. The optional `shape.json` reports target heights and maximum depth change in eye spacings, plus signed profile residuals and the profile overlay transform when a side view is supplied.
+
+## Phase 9.3e · Face review
+
+Run the [character gallery](#run-the-character-gallery) and open `ember/review.html` or `tide/review.html` in the output folder. Compare clay, color, topology and motion at five angles. Enable **Guides** to see the original feature heights and profile outlines. The optional drawing overlay is local to the browser. [See the measurements and modeling research](ANIME_FACE.md).
+
+New expression rigs close both eyelid margins at the same depth and give matching points the same bone weights. Rebuild from the original unrigged model to update an older export. The offline viewer compares renders separately from Studio's interactive shape controls.
 
 ## Phase 9.3d · Gaze and speech
 
@@ -159,7 +270,7 @@ From the repository root, use a new output directory under an existing parent.
 cargo run --manifest-path geometry/Cargo.toml --locked -- sculpt-face geometry/examples/ultra-face.json output/Skeuos-Phase5/examples/ultra.glb output/Skeuos-Phase5/examples/character-front-reference.png output/face-93b
 ```
 
-The command writes `model.glb`, `relief.json` and 18 before-and-after PNGs. Pass an edited `relief.json` as the final argument to try new settings. Each strength ranges from 0 to 1 with at least one nonzero. The defaults are `{"eyes":0.8,"nose":0.55,"lips":0.7,"cheeks":0.3,"detail":2}`.
+The command writes `model.glb`, `relief.json` and 30 before-and-after PNGs covering front, both 35° angles and both profiles. Pass an edited `relief.json` as the final argument to try new settings. Each depth strength ranges from 0 to 1 with at least one nonzero. The defaults are `{"eyes":0.8,"nose":0.55,"lips":0.7,"cheeks":0.3,"detail":2}`.
 
 | Local passes | Vertices added | Vertices moved, including new ones | Triangles | Maximum depth change as % of eye spacing |
 | --- | ---: | ---: | ---: | ---: |

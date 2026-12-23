@@ -8,6 +8,12 @@ Research snapshot • 23 December 2026 • Windows desktop • Independent Rust 
 
 ## Phase 9 implementation and acceptance
 
+[Phase 9.3h](PHASE9.md#phase-93h--cel-lighting-and-outlines) adds live Cel shading and silhouette outlines. Skeuos checks the preset and preserves the binary data. The [WebGL comparison](tests/cel-view.js) checks each control, a turning blink and restoration of the standard material.
+
+[Phase 9.3g](PHASE9.md#phase-93g--illustrated-eyes) adds illustrated eye surfaces to expression rigs. The gallery compares the source and illustrated treatments, then checks that visible panel area shrinks through five blink positions at three angles and reaches zero at closure for either horizontal gaze.
+
+[Phase 9.3e](ANIME_FACE.md) compares front, oblique and profile views and tests lid contact under skinning. [9.3f](ANIME_FACE.md#phase-93f--test-the-head-shape) compares the depth sculpt with front-only and paired-view head fitting on Lumen. Both held-out 35° views improved. Test independent artwork and repeated annotations next.
+
 [Phase 9.3d](PHASE9.md#phase-93d--gaze-and-speech) adds linked or independent gaze, teeth, tongue and timed mouth poses. Run the [CPU gallery and Three.js checks](PHASE9.md#run-the-character-gallery) on Ember and Tide. The Ultra fixture additionally checks body deformation and measures eye, lining and oral visibility in a fixed front crop.
 
 The [facial detail study](FACIAL_DETAIL.md) covers the Phase 9.3 benchmark, prior work and proposed acceptance checks. [Phase 9.3a](PHASE9.md#phase-93a--align-facial-features) maps visible facial points to the unskinned mesh and measures independent check points in reference pixels. [Phase 9.3b](PHASE9.md#phase-93b--sculpt-a-neutral-face) adds a neutral sculpt with optional local subdivision and three-angle comparisons. [Phase 9.3c](PHASE9.md#phase-93c--preview-expressions) adds independent blinks, raised brows, a smile and jaw opening. Verify closure and combined motion in the exported rig.

@@ -433,15 +433,35 @@ mod asset_tests {
     #[test]
     #[ignore = "requires the local Ultra model and front image"]
     fn expression_copy_preserves_the_reviewed_glb() {
+        check_expression_copy(Default::default(), None);
+    }
+
+    #[test]
+    #[ignore = "requires the local Ultra model and front image"]
+    fn illustrated_eyes_survive_studio_save() {
+        let settings = serde_json::from_slice(include_bytes!(
+            "../../geometry/examples/illustrated-eyes.json"
+        ))
+        .unwrap();
+        check_expression_copy(settings, None);
+    }
+
+    #[test]
+    #[ignore = "requires the local Ultra model and front image"]
+    fn cel_copy_preserves_reviewed_geometry_and_lighting() {
+        let cel =
+            serde_json::from_slice(include_bytes!("../../geometry/examples/cel.json")).unwrap();
+        check_expression_copy(Default::default(), Some(cel));
+    }
+
+    fn check_expression_copy(settings: skeuos::face::Relief, cel: Option<skeuos::face::Cel>) {
         let root = Path::new("../output/Skeuos-Phase5/examples");
         let original = fs::read(root.join("ultra.glb")).unwrap();
         let image = fs::read(root.join("character-front-reference.png")).unwrap();
         let guides: skeuos::face::Guides =
             serde_json::from_slice(include_bytes!("../../geometry/examples/ultra-face.json"))
                 .unwrap();
-        let bytes = guides
-            .expression_rig(&original, &image, Default::default())
-            .unwrap();
+        let bytes = guides.expression_rig(&original, &image, settings).unwrap();
         let dir = tempfile::tempdir().unwrap();
         let store = Arc::new(Mutex::new(Some(Refinement {
             ticket: "expression".into(),
@@ -451,9 +471,10 @@ mod asset_tests {
             bytes: vec![],
         })));
         stage_copy(&store, "expression".into(), "Ultra".into(), bytes.clone()).unwrap();
-        let saved = commit_preview(&store, "expression", dir.path()).unwrap();
+        let expected = cel.map_or_else(|| bytes.clone(), |style| style.apply(&bytes).unwrap());
+        let saved = commit_preview_with_cel(&store, "expression", dir.path(), cel).unwrap();
         let file = dir.path().join(saved.id.to_string()).join("model.glb");
-        assert!(fs::read(file).unwrap() == bytes);
+        assert!(fs::read(file).unwrap() == expected);
         assert!(commit_preview(&store, "expression", dir.path()).is_err());
     }
 
@@ -1356,6 +1377,7 @@ async fn save_face_sculpt(
     id: String,
     path: String,
     guides: skeuos::face::Guides,
+    cel: Option<skeuos::face::Cel>,
     ticket: String,
     store: State<'_, PreviewStore>,
 ) -> StudioResult<Asset> {
@@ -1368,7 +1390,7 @@ async fn save_face_sculpt(
         {
             return Err("The model or reference changed. Reopen the face preview.".into());
         }
-        commit_preview(&store, &ticket, &assets_dir(&app)?)
+        commit_preview_with_cel(&store, &ticket, &assets_dir(&app)?, cel)
     })
     .await
     .map_err(message)?
@@ -1490,11 +1512,26 @@ fn refinement_session(
 }
 
 fn commit_preview(store: &PreviewStore, ticket: &str, dir: &Path) -> StudioResult<Asset> {
-    let current = store
-        .lock()
-        .map_err(message)?
-        .take_if(|item| item.ticket == ticket && !item.bytes.is_empty())
-        .ok_or("Preview expired. Open a new preview.")?;
+    commit_preview_with_cel(store, ticket, dir, None)
+}
+
+fn commit_preview_with_cel(
+    store: &PreviewStore,
+    ticket: &str,
+    dir: &Path,
+    cel: Option<skeuos::face::Cel>,
+) -> StudioResult<Asset> {
+    let current = {
+        let mut state = store.lock().map_err(message)?;
+        let item = state
+            .as_mut()
+            .filter(|item| item.ticket == ticket && !item.bytes.is_empty())
+            .ok_or("Preview expired. Open a new preview.")?;
+        if let Some(style) = cel {
+            item.bytes = style.apply(&item.bytes).map_err(message)?;
+        }
+        state.take().unwrap()
+    };
     let job = tempfile::tempdir_in(dir).map_err(message)?;
     fs::write(job.path().join("model.glb"), current.bytes).map_err(message)?;
     if let Some(bytes) = current.scene {

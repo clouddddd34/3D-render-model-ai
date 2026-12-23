@@ -4,7 +4,15 @@ Skeuos is the shared Rust geometry engine in Creator3D Studio. The crate and exe
 
 ## Phase 9 character tools
 
+[Relight an expression rig](PHASE9.md#phase-93h--cel-lighting-and-outlines) with the Cel controls in Studio or the `cel-style` CLI command. The preset travels with the GLB. The standard textured material remains available to other viewers.
+
+[Review face proportions and eyelid closure from five angles](ANIME_FACE.md) with the offline comparison included in the CPU gallery.
+
 [Align and sculpt a face, preview expressions and export a body rig](PHASE9.md) from an unrigged A-pose character in Studio or the CLI.
+
+[Add illustrated eyes](PHASE9.md#phase-93g--illustrated-eyes) with adjustable iris color, size, highlights, lash strength and brow relief. [Download the settings](examples/illustrated-eyes.json) or compare the two styles on Ember.
+
+![Ember with source eyes, illustrated eyes and a sideways glance](../docs/characters/ember-eyes.png)
 
 ![Tide at rest, winking and forming a rounded vowel](../docs/characters/tide.png)
 

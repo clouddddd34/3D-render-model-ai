@@ -8,6 +8,8 @@ use std::f64::consts::TAU;
 const N: usize = 64;
 const HALF: usize = N / 2;
 mod articulation;
+mod eyes;
+pub use eyes::EyeStyle;
 const NAMES: [&str; 15] = [
     "blinkLeft",
     "blinkRight",
@@ -226,20 +228,29 @@ fn blend(a: Color, b: Color, t: f64) -> Color {
 struct Atlas {
     pixels: RgbImage,
     height: u32,
+    style: Option<EyeStyle>,
 }
 
 impl Atlas {
-    fn new(src: &Analysis) -> Check<Self> {
+    fn new(src: &Analysis, style: Option<EyeStyle>) -> Check<Self> {
         let original = texture::decode(view(&src.doc["bufferViews"][2], src.bin)?)?;
         let (w, h) = original.dimensions();
         if w < 512 || w > 4096 || h > 4096 {
             return Err("Use a Studio atlas between 512 and 4096 pixels wide.");
         }
-        let mut pixels = RgbImage::new(w, h + 256);
+        let mut pixels = RgbImage::new(w, h + 256 + if style.is_some() { eyes::HEIGHT } else { 0 });
         for (x, y, p) in original.enumerate_pixels() {
             pixels.put_pixel(x, y, Rgb([p[0], p[1], p[2]]));
         }
-        Ok(Self { pixels, height: h })
+        let mut atlas = Self {
+            pixels,
+            height: h,
+            style,
+        };
+        if let Some(style) = style {
+            style.paint(&mut atlas);
+        }
+        Ok(atlas)
     }
     fn color(&self, [u, v]: [f32; 2]) -> Color {
         let w = self.pixels.width();
@@ -265,12 +276,15 @@ impl Atlas {
         let small = RgbImage::from_fn(N as u32 + 5, ROWS as u32 + 4, |x, y| {
             Rgb(colors[(y as usize).saturating_sub(2).min(ROWS - 1)][(x as usize + N - 2) % N])
         });
-        let strip = image::imageops::resize(
+        let mut strip = image::imageops::resize(
             &small,
             small.width() * 6,
             small.height() * 6,
             image::imageops::FilterType::Triangle,
         );
+        if let Some(style) = self.style.filter(|_| index < 2) {
+            style.line_lids(index, &mut strip);
+        }
         image::imageops::replace(
             &mut self.pixels,
             &strip,
@@ -290,6 +304,7 @@ impl Patch {
         outer: &[(f64, u32)],
     ) -> Check<usize> {
         let eye = self.index != 2;
+        let style = atlas.style.filter(|_| eye);
         let mut colors = [[[0; 3]; N]; ROWS];
         let mut border = vec![];
         let mut rows = [[0; N + 1]; ROWS];
@@ -307,7 +322,13 @@ impl Patch {
             let (oz, uv) = self.sample(mesh, outside)?;
             let base = self.sample(mesh, [x, mid])?.0;
             let rim = base + self.scale * arc * if eye { 0.035 } else { 0.041 };
-            let recess = if eye { 0.145 } else { 0.165 };
+            let recess = if style.is_some() {
+                0.112
+            } else if eye {
+                0.145
+            } else {
+                0.165
+            };
             let back = rim - self.scale * recess;
             let outer_color = atlas.color(uv);
             let skin = atlas.color(self.sample(mesh, [x * 0.68, 0.32])?.1);
@@ -344,7 +365,7 @@ impl Patch {
                     ]
                 };
                 // A small overbite keeps the closed returns distinct in 3D.
-                let z = mix(mix(oz, rim, u), back, fold)
+                let mut z = mix(mix(oz, rim, u), back, fold)
                     + self.scale
                         * arc
                         * (profile[r]
@@ -353,13 +374,31 @@ impl Patch {
                             } else {
                                 0.
                             });
+                if let Some(style) = style {
+                    if sign < 0. && (4..=6).contains(&r) {
+                        let outer = if self.index == 0 { -t } else { t };
+                        z += self.scale
+                            * style.lashes
+                            * arc
+                            * (0.7 + 0.4 * outer)
+                            * [0.009, 0.034, 0.022][r - 4];
+                    }
+                }
                 let p = self.world(f, q, z);
                 let mut delta = STILL;
                 if eye {
                     // Most travel comes from the upper lid. Neither the
                     // stationary panel nor its painted iris follows a blink.
                     let travel = (0.036 * arc - sign * open) * u * (1. - fold);
-                    delta[self.index] = self.down(f, 0., travel, 0.01 * arc * u * (1. - fold));
+                    delta[self.index] = if r == 7 {
+                        // Both margins must reach the same 3D seam. Keeping the
+                        // neutral depth offset exposes the panel at oblique yaw.
+                        let seam =
+                            self.world(f, [x, mid + 0.036 * arc], rim + self.scale * 0.01 * arc);
+                        sub(seam.map(f64::from), p.map(f64::from))
+                    } else {
+                        self.down(f, 0., travel, 0.01 * arc * u * (1. - fold))
+                    };
                 } else {
                     let travel = if sign > 0. { 0.15 } else { -0.024 };
                     delta[4] = self.down(
@@ -410,7 +449,9 @@ impl Patch {
                         let bulge = if eye { 0.042 } else { -0.07 };
                         self.world(f, q, back + self.scale * bulge * arc * (1. - v * v))
                     };
-                    let uv = if eye {
+                    let uv = if style.is_some() {
+                        atlas.eye_uv(self.index, q)
+                    } else if eye {
                         self.sample(mesh, q)?.1
                     } else {
                         atlas.strip(self.index, HALF / 2, ROWS - 1)
@@ -418,7 +459,7 @@ impl Patch {
 
                     let mut delta = STILL;
                     if eye && i > 0 && i < HALF && j > 0 && j < 8 {
-                        self.gaze(f, x, v, &mut delta);
+                        self.gaze(f, x, v, style.is_some(), &mut delta);
                     }
                     panel[j][i] = vertex(mesh, motion, p, uv, delta);
                 }
@@ -585,9 +626,14 @@ fn export(
     f: &Features,
     pivot: V,
     panels: &[[usize; 2]],
+    style: Option<EyeStyle>,
     speech: &[crate::face::Cue],
 ) -> Check<Vec<u8>> {
-    let rig = Rig::fit(bytes)?.bind(bytes)?;
+    // Sample weights in the closed pose so both sides of each lid seam
+    // follow the same bones when the head turns. Keep the GLB at rest.
+    let rig = Rig::fit(bytes)?.bind_with_samples(bytes, |i, p| {
+        std::array::from_fn(|k| p[k] + motion[i][0][k] as f32 + motion[i][1][k] as f32)
+    })?;
     let src = read(&rig)?;
     let mut doc = src.doc.clone();
     let mut bin = src.bin.to_vec();
@@ -632,6 +678,9 @@ fn export(
     mesh["extras"]["faceCenter"] = json!([pivot[0], pivot[1] - 0.35 * f.spacing, pivot[2]]);
     mesh["extras"]["eyeSpacing"] = json!(f.spacing);
     mesh["extras"]["facePanelTriangles"] = json!(panels);
+    if let Some(style) = style {
+        mesh["extras"]["eyeStyle"] = json!(style);
+    }
     articulation::animate(&mut doc, &mut bin, speech)?;
     cleanup::encode(doc, bin)
 }
@@ -649,6 +698,9 @@ impl Guides {
         speech: &[crate::face::Cue],
     ) -> Check<Vec<u8>> {
         crate::face::validate_speech(speech)?;
+        if let Some(style) = r.eye_style {
+            style.validate()?;
+        }
         let Prepared {
             result,
             inside,
@@ -658,7 +710,10 @@ impl Guides {
         } = self.prepare(bytes, image, r)?;
         let src = read(&result)?;
         let mut mesh = Surface::load(&src)?;
-        let mut atlas = Atlas::new(&src)?;
+        let mut atlas = Atlas::new(&src, r.eye_style)?;
+        if let Some(style) = r.eye_style {
+            style.sculpt_brows(&f, &mut mesh, &inside)?;
+        }
         let mut patches = Vec::new();
         for index in 0..3 {
             let mut patch = Patch::new(&f, index);
@@ -719,7 +774,7 @@ impl Guides {
         }
         let motion = compact(&mut mesh, motion);
         let bytes = neutral(&src, &mesh, &atlas)?;
-        export(&bytes, &motion, &f, pivot, &panels, speech)
+        export(&bytes, &motion, &f, pivot, &panels, r.eye_style, speech)
     }
 }
 
@@ -771,6 +826,7 @@ mod tests {
         let mut atlas = Atlas {
             pixels: RgbImage::new(512, 768),
             height: 512,
+            style: None,
         };
         let start = patch
             .build(&mut grid, &f, &mut atlas, &mut motion, &ring)
@@ -786,6 +842,39 @@ mod tests {
         for &v in grid.faces[start..].iter().flatten() {
             assert_eq!(motion[v as usize][0], [0.; 3]);
         }
+    }
+
+    #[test]
+    fn illustrated_brows_and_lashes_are_local_and_adjustable() {
+        let (f, mut grid) = fixture();
+        let mut mask = vec![true; grid.points.len()];
+        let center = 30 * 41 + 20;
+        mask[center] = false;
+        let original = grid.points.clone();
+        let off = EyeStyle {
+            brows: 0.,
+            lashes: 0.,
+            ..Default::default()
+        };
+        off.sculpt_brows(&f, &mut grid, &mask).unwrap();
+        assert_eq!(grid.points, original);
+        let on = EyeStyle {
+            brows: 1.,
+            lashes: 1.,
+            ..off
+        };
+        on.sculpt_brows(&f, &mut grid, &mask).unwrap();
+        assert_eq!(grid.points[center], original[center]);
+        assert!(grid.points[center - 1][2] > 0.01);
+        assert_eq!(grid.points[20 * 41 + 20], original[20 * 41 + 20]);
+        let mut strip = RgbImage::from_pixel(414, 84, Rgb([255; 3]));
+        off.line_lids(0, &mut strip);
+        assert!(strip.pixels().all(|c| c.0 == [255; 3]));
+        on.line_lids(0, &mut strip);
+        // The upper lash flares at the outer corner, the lower rim stays light.
+        assert!(strip.get_pixel(15 + 24 * 6, 48)[0] < 50);
+        assert!(strip.get_pixel(15 + 8 * 6, 48)[0] > 240);
+        assert!(strip.get_pixel(15 + 40 * 6, 48)[0] > 240);
     }
 
     #[test]

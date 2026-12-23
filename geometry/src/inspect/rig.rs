@@ -121,6 +121,14 @@ impl Rig {
     }
 
     pub fn bind(&self, source: &[u8]) -> Check<Vec<u8>> {
+        self.bind_with_samples(source, |_, p| p)
+    }
+
+    pub(super) fn bind_with_samples(
+        &self,
+        source: &[u8],
+        sample: impl Fn(usize, [f32; 3]) -> [f32; 3],
+    ) -> Check<Vec<u8>> {
         if crate::checksum(source) != self.source {
             return Err("Rig source checksum mismatch");
         }
@@ -132,8 +140,8 @@ impl Rig {
         bin.resize(bin.len().next_multiple_of(4), 0);
         let mut ids = Vec::with_capacity(count * 4);
         let mut weights = Vec::with_capacity(count * 16);
-        for p in mesh.points {
-            for (id, w) in self.influences(p.map(f64::from)) {
+        for (i, p) in mesh.points.into_iter().enumerate() {
+            for (id, w) in self.influences(sample(i, p).map(f64::from)) {
                 ids.push(id);
                 weights.extend(w.to_le_bytes());
             }

@@ -11,12 +11,18 @@ impl Patch {
     // Rotate the middle of the curved eye surface about a virtual center
     // behind it. Taper motion to zero at the stitched perimeter. One pair
     // of positive weights per axis keeps glTF playback portable.
-    pub(super) fn gaze(&self, f: &Features, x: f64, v: f64, m: &mut Motion) {
+    pub(super) fn gaze(&self, f: &Features, x: f64, v: f64, illustrated: bool, m: &mut Motion) {
         let arc = 1. - 4. * x * x;
         let y = 0.21 * arc * v;
         let z = 0.40 + 0.042 * arc * (1. - v * v);
-        let falloff = arc * arc * (1. - v * v);
         for k in 0..4 {
+            // A large illustrated iris should turn as a unit through the
+            // pupil. Absorb more of the horizontal stretch in the sclera.
+            let falloff = if illustrated && k < 2 {
+                smooth((0.5 - x.abs()) / 0.35) * (1. - v.powi(4))
+            } else {
+                arc * arc * (1. - v * v)
+            };
             let (axis, angle) = match k {
                 0 => (x, -0.205_f64),
                 1 => (x, 0.205),

@@ -3,6 +3,18 @@ import { invoke } from '@tauri-apps/api/core';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import type { Asset } from './main';
 import { Viewport, type Pose, type MeshStats } from './Viewport';
+import { celRanges, defaultCel, type Cel } from './cel';
+
+export function CelControls({ value, change, disabled }: { value: Cel; change: (v: Cel) => void; disabled?: boolean }) {
+  return <div className="sculpt-options cel-controls">
+    {celRanges.map(([key, label, min, max, step, unit]) => <label key={key}>
+      <span>{label}<output>{value[key]}{unit}</output></span>
+      <input type="range" min={min} max={max} step={step} value={value[key]} disabled={disabled}
+        aria-label={label} onChange={e=>change({...value,[key]:+e.target.value})}/>
+    </label>)}
+    <button disabled={disabled} onClick={()=>change(defaultCel)}>Reset lighting</button>
+  </div>;
+}
 
 const channels = {
   blinkLeft: 'Blink · screen left', blinkRight: 'Blink · screen right',
@@ -81,8 +93,19 @@ type Contact = { projected: Point; error: number; triangle: number; position: nu
 type Fit = { matrix: number[]; rms: number; anchors: (Contact | null)[]; checks: (Contact | null)[] };
 type Sculpt = {
   before: Views[]; after: Views[]; moved: number; added: number; triangles: number; max_depth_percent: number;
+  shape: { mouth_height: number; chin_height: number; profile_before_px: number[] | null; profile_after_px: number[] | null;
+    overlay: [number,number,number] | null } | null;
 };
+const proportions = { cheek_width: 0, jaw_width: 0, length: 0, match_front: false };
+const dimensions = [['cheek_width','Cheek width'],['jaw_width','Jaw width'],['length','Lower face length']] as const;
+const profileLabels = ['Bridge at eye level','Nose tip','Lip seam','Chin pad'];
+type Side = { image: ImageRef; marks: (Point | null)[]; facing_left: boolean };
 const defaults = { eyes: 0.8, nose: 0.55, lips: 0.7, cheeks: 0.3, detail: 2 };
+const defaultEyes = { enabled: false, iris: '#eca935', size: 1, shine: 0.95, lashes: 0.8, brows: 0.65 };
+const eyeSliders = [
+  ['size', 'Iris size', 75, 120], ['shine', 'Highlights', 0, 100],
+  ['lashes', 'Lashes', 0, 100], ['brows', 'Brow depth', 0, 100],
+] as const;
 const features = ['eyes', 'nose', 'lips', 'cheeks'] as const;
 
 const labels = ['Left eye · outer', 'Left eye · inner', 'Right eye · inner', 'Right eye · outer',
@@ -93,6 +116,58 @@ const overview: Crop = { center: [0.5, 0.5], width: 1 };
 const jsonFiles = [{ name: 'Face guides', extensions: ['json'] }];
 const png = (s: string) => 'data:image/png;base64,' + s;
 const complete = (m: Mark) => !!(m.model && m.reference);
+
+function ProfileEditor({ side, change, done, cancel }: {
+  side: Side; change: (next: Side) => void; done: () => void; cancel: () => void;
+}) {
+  const { image, marks } = side;
+  const [crop, setCrop] = useState(() => centered(marks.filter((p): p is Point => !!p), image.size));
+  const [framing, setFraming] = useState(!marks.some(Boolean));
+  const [index, setIndex] = useState(0);
+  const span = crop.width, x = crop.center[0]-span/2, y = crop.center[1]-span/2;
+  const pick = (event: MouseEvent<SVGSVGElement>) => {
+    const [u,v] = cursor(event);
+    const p: Point = [x+u*span,y+v*span];
+    if (p.some((value,i)=>value<0 || value>=image.size[i])) return;
+    if (framing) {
+      setCrop({center:p,width:Math.max(16,Math.max(...image.size)*0.22)});
+      setFraming(false);
+    } else {
+      change({...side,marks:marks.map((old,i)=>i===index?p:old)});
+      setIndex(Math.min(3,index+1));
+    }
+  };
+  return <div className="profile-editor">
+    <div>
+      <div className="face-tools">
+        <button onClick={()=>{ setCrop(centered([],image.size)); setFraming(!framing); }}>{framing?'Use full image':'Recenter'}</button>
+        <input type="range" aria-label="Profile zoom" min={1} max={48} step={0.25} disabled={framing}
+          value={Math.max(...image.size)/span} onChange={e=>setCrop({...crop,width:Math.max(...image.size)/+e.target.value})}/>
+      </div>
+      <svg className="face-map" aria-label="Side drawing" viewBox={[x,y,span,span].join(' ')} onClick={pick}>
+        <image href={png(image.png)} width={image.size[0]} height={image.size[1]}/>
+        {marks.map((p,i)=>p && <g key={i}>
+          <circle cx={p[0]} cy={p[1]} r={span/80} stroke="#12202a" fill={i===index?'#fff':'#65ffdc'} strokeWidth={span/350}/>
+          <text x={p[0]+span/55} y={p[1]} fill="white" stroke="#12202a" strokeWidth={span/250} paintOrder="stroke" fontSize={span/32}>{i+1}</text>
+        </g>)}
+      </svg>
+    </div>
+    <div className="sculpt-options">
+      <h3>Side reference</h3>
+      <select aria-label="Profile direction" value={side.facing_left?'left':'right'}
+        onChange={e=>change({...side,facing_left:e.target.value==='left'})}>
+        <option value="left">Nose points left</option><option value="right">Nose points right</option>
+      </select>
+      <p>{framing?'Click the center of the side view.':'Choose a point and mark it on the profile.'}</p>
+      {profileLabels.map((name,i)=><button key={name} disabled={framing} aria-pressed={i===index} onClick={()=>setIndex(i)}>
+        {i+1}. {name} {marks[i]?'✓':''}
+      </button>)}
+      <small>Use the forward bulge of the chin above its bottom edge. Mark the skin, away from bangs or clothing.</small>
+      <button className="primary" disabled={!marks.every(Boolean)} onClick={done}>Use these marks</button>
+      <button onClick={cancel}>Cancel</button>
+    </div>
+  </div>;
+}
 function cursor(e: MouseEvent<SVGSVGElement>): Point {
   const b = e.currentTarget.getBoundingClientRect();
   return [(e.clientX - b.left) / b.width, (e.clientY - b.top) / b.height];
@@ -125,13 +200,36 @@ export function FaceAlignment({ id, front, choose, close, saved }: {
   const [showPoints, setShowPoints] = useState(true);
   const [sculpting, setSculpting] = useState(false);
   const [settings, setSettings] = useState(defaults);
+  const [sculptTab, setSculptTab] = useState<'depth'|'shape'|'eyes'>('depth');
+  const [eyes, setEyes] = useState(defaultEyes);
+  const [head, setHead] = useState(proportions);
+  const [side, setSide] = useState<Side>();
+  const [draftSide, setDraftSide] = useState<Side>();
+  const [sideAlpha, setSideAlpha] = useState(0);
+  function sculptSettings() {
+    if (!side && !head.match_front && !dimensions.some(([key])=>head[key])) return settings;
+    return {...settings,head:{...head,profile:side && {
+      size:side.image.size,marks:side.marks,facing_left:side.facing_left,
+    }}};
+  }
+  function resetHead() {
+    setEyes(defaultEyes);
+    setHead(proportions); setSide(undefined); setDraftSide(undefined); setSideAlpha(0);
+  }
+  function applySide(next?: Side) {
+    adjust(settings); setSide(next); setDraftSide(undefined); setSideAlpha(0);
+    if (next) setAngle(next.facing_left ? 3 : 4);
+  }
   const [preview, setPreview] = useState<Sculpt>();
   const [rig, setRig] = useState<ArrayBuffer>();
+  const [cel, setCel] = useState(defaultCel);
+  const [useCel, setUseCel] = useState(false);
   const [speechPath,setSpeechPath] = useState<string>();
   const [stats, setStats] = useState<MeshStats | null>(null);
   const [pose, setPose] = useState(neutral);
   const [focus, setFocus] = useState(1);
   const [angle, setAngle] = useState(0);
+  const overlay = side && angle===(side.facing_left ? 3 : 4) ? preview?.shape?.overlay : null;
   const ticket = useRef('');
   function expire() {
     const previous = ticket.current;
@@ -146,6 +244,8 @@ export function FaceAlignment({ id, front, choose, close, saved }: {
     adjust(settings); setSculpting(false); setNotice(''); setLayer('color');
   }
   function previewRig() {
+    const {enabled, iris, ...detail} = eyes;
+    const eye_style = enabled ? {...detail, iris: [1,3,5].map(i=>parseInt(iris.slice(i,i+2),16))} : undefined;
     expire();
     setPreview(undefined);
     setStats(null);
@@ -156,7 +256,7 @@ export function FaceAlignment({ id, front, choose, close, saved }: {
       await invoke('refinement_session', { ticket: key, active: true });
       if (ticket.current !== key) return;
       const bytes = await invoke<ArrayBuffer>('preview_expression_rig', {
-        id, path: reference!.path, guides: recipe(), settings, ticket: key, speechPath,
+        id, path: reference!.path, guides: recipe(), settings: {...sculptSettings(), eye_style}, ticket: key, speechPath,
       });
       if (ticket.current === key) { setLayer('color'); setRig(bytes); }
     });
@@ -171,7 +271,7 @@ export function FaceAlignment({ id, front, choose, close, saved }: {
       await invoke('refinement_session', { ticket: key, active: true });
       if (ticket.current !== key) return;
       const candidate = await invoke<Sculpt>('preview_face_sculpt', {
-        id, path: reference!.path, guides: recipe(), settings, ticket: key,
+        id, path: reference!.path, guides: recipe(), settings: sculptSettings(), ticket: key,
       });
       if (ticket.current === key) setPreview(candidate);
     });
@@ -179,6 +279,7 @@ export function FaceAlignment({ id, front, choose, close, saved }: {
   function saveSculpt() {
     void run('Saving a separate copy…', async () => {
       const asset = await invoke<Asset>('save_face_sculpt', {
+        cel: rig && useCel ? cel : undefined,
         id, path: reference!.path, guides: recipe(), ticket: ticket.current,
       });
       saved(asset);
@@ -196,6 +297,7 @@ export function FaceAlignment({ id, front, choose, close, saved }: {
     finally { setBusy(''); }
   }
   function clear() {
+    resetHead();
     setFit(undefined); setMarks(labels.map(empty)); setActive(0); setIssue(''); setNotice('');
   }
   async function loadImage(path: string) {
@@ -260,6 +362,7 @@ export function FaceAlignment({ id, front, choose, close, saved }: {
     if (g.source !== model?.source || g.reference !== reference?.checksum) throw Error('Choose the original model and reference for these guides.');
     const result = await solve(g);
     const views = await render(g.crop);
+    resetHead();
     const next = [...g.anchors,...g.checks].map(p => p ?? empty());
     setModel(views); setCrop(g.crop); setFraming(undefined);
     setWindowRef(centered(next.flatMap(p=>p.reference ? [p.reference] : []),g.size));
@@ -292,18 +395,21 @@ export function FaceAlignment({ id, front, choose, close, saved }: {
     !reference ? 'Choose a front image to start.' :
     labels[active]+' · '+(!current.model ? 'Click the model.' : !current.reference ? 'Click the same point on the reference.' : 'Click either view to adjust.');
   return <dialog ref={dialog} className="cleanup-preview face-dialog" aria-labelledby="face-heading"
-    onCancel={e=>{ e.preventDefault(); if (!busy) sculpting ? back() : close(); }}>
+    onCancel={e=>{ e.preventDefault(); if (!busy) draftSide ? setDraftSide(undefined) : sculpting ? back() : close(); }}>
     {rig ? <>
       <div className="repair-controls">
         <h2 id="face-heading">Expression rig</h2>
-        <select aria-label="Expression shading" value={layer} onChange={e=>setLayer(e.target.value as typeof layer)}>
-          <option value="color">Texture</option><option value="clay">Clay</option><option value="wire">Wire</option>
+        <select aria-label="Expression shading" disabled={!!busy} value={useCel?'cel':layer} onChange={e=>{
+          setUseCel(e.target.value==='cel');
+          setLayer(e.target.value==='cel'?'color':e.target.value as typeof layer);
+        }}>
+          <option value="color">Texture</option><option value="cel">Cel</option><option value="clay">Clay</option><option value="wire">Wire</option>
         </select>
         <button disabled={!!busy} onClick={() => { setRig(undefined); setLayer('clay'); previewSculpt(); }}>Back to sculpt</button>
       </div>
       <div className="expression-layout">
         <div className="viewport-stage">
-          <Viewport model={rig} pose={pose} shading={layer==='clay'?'Clay':'Material'} wireframe={layer==='wire'}
+          <Viewport model={rig} pose={pose} cel={cel} shading={useCel?'Cel':layer==='clay'?'Clay':'Material'} wireframe={layer==='wire'}
             onStats={setStats} onError={setIssue} frameRequest={0} faceRequest={focus}/>
         </div>
         <div className="sculpt-options">
@@ -312,28 +418,81 @@ export function FaceAlignment({ id, front, choose, close, saved }: {
               onChange={e => setPose({ ...pose, degrees: +e.target.value })}/>
           </label>
           <ExpressionControls pose={pose} change={setPose} speech={stats?.speech} focus={() => setFocus(n => n+1)}/>
+          {useCel && <CelControls value={cel} change={setCel} disabled={!!busy}/>}
         </div>
       </div>
       <footer>
-        <div aria-live="polite">{issue ? <p role="alert">{issue}</p> : busy || 'Saves a separate copy with all expressions at zero.'}</div>
+        <div aria-live="polite">{issue ? <p role="alert">{issue}</p> : busy || (useCel
+          ? 'Saves the rest pose with Studio lighting. Other viewers use the original material.'
+          : 'Saves a separate copy with all expressions at zero.')}</div>
         <button className="primary" disabled={!!busy || !stats?.expressions || !!issue} onClick={saveSculpt}>Save expression rig</button>
       </footer>
+    </> : draftSide ? <>
+      <h2 id="face-heading">Mark the profile</h2>
+      <ProfileEditor side={draftSide} change={setDraftSide} cancel={()=>setDraftSide(undefined)} done={()=>applySide(draftSide)}/>
     </> : sculpting ? <>
       <div className="repair-controls">
         <h2 id="face-heading">Neutral face sculpt</h2>
         <select aria-label="Sculpt shading" value={layer} onChange={e=>setLayer(e.target.value as typeof layer)}>
           <option value="clay">Clay</option><option value="color">Texture</option><option value="wire">Wire</option>
         </select>
-        {['Front', '+35°', '−35°'].map((name,i)=><button key={name} aria-pressed={angle===i} onClick={()=>setAngle(i)}>{name}</button>)}
+        {['Front', '+35°', '−35°', 'Left profile', 'Right profile'].map((name,i)=><button key={name} aria-pressed={angle===i} onClick={()=>setAngle(i)}>{name}</button>)}
         <button disabled={!!busy} onClick={back}>Back to guides</button>
       </div>
       <div className="face-layout sculpt-layout">
         {(['before','after'] as const).map(stage=><div key={stage}>
           <h3>{stage==='before'?'Original':'Sculpt preview'}</h3>
-          {preview ? <img className="face-map" alt={stage+' face'} src={png(preview[stage][angle][layer])}/> :
+          {preview ? <svg className="face-map" aria-label={stage+' face'} viewBox="0 0 384 384">
+            <image href={png(preview[stage][angle][layer])} width={384} height={384}/>
+            {side && overlay && sideAlpha>0 && <image href={png(side.image.png)}
+              opacity={sideAlpha/100} x={overlay[1]} y={overlay[2]}
+              width={overlay[0]*side.image.size[0]} height={overlay[0]*side.image.size[1]}/>}
+          </svg> :
             <div className="face-map sculpt-empty">{busy ? 'Rendering…' : 'Update preview to compare'}</div>}
         </div>)}
-        <div className="sculpt-options">
+        <div className="sculpt-options head-options">
+          <div className="face-tools">
+            <button aria-pressed={sculptTab==='depth'} onClick={()=>setSculptTab('depth')}>Depth</button>
+            <button aria-pressed={sculptTab==='shape'} onClick={()=>setSculptTab('shape')}>Head shape</button>
+            <button aria-pressed={sculptTab==='eyes'} onClick={()=>setSculptTab('eyes')}>Eyes</button>
+          </div>
+          {sculptTab==='eyes' ? <>
+            <label className="match-front"><input type="checkbox" checked={eyes.enabled} disabled={!!busy}
+              onChange={e=>setEyes({...eyes,enabled:e.target.checked})}/> Illustrated eyes</label>
+            <small>Use Preview expressions to see these changes. The static sculpt keeps the source eyes.</small>
+            {eyes.enabled && <>
+              <label><span>Iris color<output>{eyes.iris}</output></span>
+                <input type="color" value={eyes.iris} disabled={!!busy} onChange={e=>setEyes({...eyes,iris:e.target.value})}/>
+              </label>
+              {eyeSliders.map(([key,label,min,max])=><label key={key}>
+                <span>{label}<output>{Math.round(eyes[key]*100)}%</output></span>
+                <input type="range" min={min} max={max} step={5} value={Math.round(eyes[key]*100)} disabled={!!busy}
+                  onChange={e=>setEyes({...eyes,[key]:+e.target.value/100})}/>
+              </label>)}
+            </>}
+          </> : sculptTab==='shape' ? <>
+            <label className="match-front"><input type="checkbox" checked={head.match_front} disabled={!!busy} onChange={e=>{
+              adjust(settings); setHead({...head,match_front:e.target.checked});
+            }}/> Match front heights</label>
+            {dimensions.map(([key,label])=><label key={key}>
+              <span>{label}<output>{Math.round(head[key]*100)}%</output></span>
+              <input type="range" disabled={!!busy} min={-12} max={12} value={Math.round(head[key]*100)} onChange={e=>{
+                adjust(settings); setHead({...head,[key]:+e.target.value/100});
+              }}/>
+            </label>)}
+            <button disabled={!!busy} onClick={()=>run('Opening side view…',async()=>{
+              const path=await choose();
+              if (!path) return;
+              const image=await invoke<ImageRef>('face_reference',{path});
+              setDraftSide({image:{...image,path},marks:[null,null,null,null],facing_left:true});
+            })}>{side?'Replace profile':'Choose profile'}</button>
+            {side ? <div className="face-tools">
+              <button disabled={!!busy} onClick={()=>setDraftSide(side)}>Edit marks</button>
+              <button disabled={!!busy} onClick={()=>applySide()}>Remove</button>
+            </div> : <small>Without side marks, depth is estimated.</small>}
+            {preview?.shape?.profile_after_px && <small>Side fit · nose, lips, chin<br/>
+              {preview.shape.profile_after_px.map(v=>Math.abs(v).toFixed(2)).join(' / ')} px remaining</small>}
+          </> : <>
           <small>Depth by feature</small>
           {features.map(key=><label key={key}>
             <span>{key}<output>{Math.round(settings[key]*100)}%</output></span>
@@ -345,9 +504,14 @@ export function FaceAlignment({ id, front, choose, close, saved }: {
               <option value={0}>Original mesh</option><option value={1}>One pass</option><option value={2}>Two passes</option>
             </select>
           </label>
-          <button disabled={!!busy} onClick={()=>adjust(defaults)}>Reset settings</button>
+          </>}
+          <button disabled={!!busy} onClick={()=>{resetHead(); adjust(defaults);}}>Reset settings</button>
         </div>
       </div>
+      {overlay && <div className="face-tools">
+        <label htmlFor="side-opacity">Profile overlay · {sideAlpha}%</label>
+        <input id="side-opacity" type="range" min={0} max={100} value={sideAlpha} onChange={e=>setSideAlpha(+e.target.value)}/>
+      </div>}
       <div className="face-tools">
         <small>Speech · {speechPath?.split(/[\\/]/).pop() ?? 'Built-in demo'}</small>
         <button disabled={!!busy} onClick={()=>run('Choosing cues…',async()=>{
@@ -363,7 +527,7 @@ export function FaceAlignment({ id, front, choose, close, saved }: {
           'Changes need a new preview.')}</div>
         <button disabled={!!busy || !!preview || !features.some(k=>settings[k]>0)} onClick={previewSculpt}>Update preview</button>
         <button disabled={!!busy || !preview || !!issue} onClick={previewRig}>Preview expressions</button>
-        <button className="primary" disabled={!!busy || !preview || !!issue} onClick={saveSculpt}>Save sculpted copy</button>
+        <button className="primary" disabled={!!busy || !preview || !!issue} onClick={saveSculpt}>{eyes.enabled?'Save static sculpt':'Save sculpted copy'}</button>
       </footer>
     </> : <>
     <div className="repair-controls">

@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Skeuos · Face review</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#10161e;color:#ecf2fb;font:15px/1.5 system-ui,sans-serif}
+main{max-width:980px;margin:auto;padding:24px}
+header,nav,.tools,figure>div{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,figure>div{justify-content:space-between}
+h1{font-size:26px;margin:0}p{margin:8px 0;color:#adbed1}
+small,output{font:13px/1.6 ui-monospace,monospace;color:#97e2d0}
+nav{margin:18px 0;gap:6px}
+button,select,::file-selector-button{font:inherit;color:inherit;background:#233042;border:1px solid #405269;border-radius:7px;padding:6px 13px;cursor:pointer}
+button[aria-pressed=true]{color:#0e2426;background:#96ecd9;border-color:transparent}
+input{accent-color:#96ecd9;vertical-align:middle;max-width:100%}
+section{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+figure{margin:0;min-width:0}canvas{display:block;width:100%;margin:9px 0;border-radius:8px;background:#1a212b}
+#after.drag{cursor:grab;touch-action:none}
+aside{border-top:1px solid #314459;margin-top:16px;padding-top:14px}
+label{display:inline-block}
+@media(max-width:630px){main{padding:14px}section{grid-template-columns:1fr}button{padding:6px 9px}}
+</style>
+<main>
+<header><h1>Face review</h1><small id="source"></small></header>
+<nav aria-label="Head angle"></nav>
+<section>
+<figure><div><label for="left">Baseline</label><select id="left"></select></div>
+<canvas id="before" aria-label="Baseline view"></canvas></figure>
+<figure><div><label for="right">Compare</label><select id="right"></select></div>
+<canvas id="after" aria-label="Comparison with optional reference"></canvas></figure>
+</section>
+<div class="tools"><label><input id="guides" type="checkbox"> Guides</label><output id="stats"></output></div>
+<p id="note"></p>
+<aside>
+<strong>Reference overlay</strong>
+<p>Choose art for this angle. Drag it on the right image to align the eyes or profile. Files stay in this tab and clear on reload.</p>
+<div class="tools">
+<input type="file" id="art" aria-label="Reference image" accept="image/png,image/jpeg,image/webp">
+<label>Size <input type="range" id="zoom" min="-2" max="6" step="0.01" value="0"></label>
+<label>Opacity <input type="range" id="opacity" min="0" max="1" step="0.01" value="0.45"></label>
+<button id="clear">Clear</button>
+</div>
+<p role="status" id="status"></p>
+</aside>
+</main>
+<script>
+const data = __DATA__
+const $ = id => document.getElementById(id)
+const sheet = new Image()
+const size = data.tile
+const art = new Map()
+let column = data.yaw.indexOf(0)
+const current = () => art.get(column)
+for (const id of ['before','after']) $(id).width = $(id).height = size
+for (const id of ['left','right']) {
+  for (const label of data.rows) $(id).add(new Option(label))
+  $(id).onchange = draw
+}
+$('left').selectedIndex = 1
+$('right').selectedIndex = 2
+const buttons = data.yaw.map((angle,i) => {
+  const btn = document.createElement('button')
+  btn.textContent = angle ? angle + '°' : 'Front'
+  btn.onclick = () => { column = i; draw() }
+  document.querySelector('nav').append(btn)
+  return btn
+})
+$('source').textContent = 'SKEUOS  /  ' + data.source
+function render(id,row) {
+  const ctx = $(id).getContext('2d')
+  ctx.drawImage(sheet,column*size,row*size,size,size,0,0,size,size)
+  const ref = current()
+  if (id === 'after' && ref) {
+    ctx.globalAlpha = ref.opacity
+    const scale = size * 2 ** ref.zoom / Math.max(ref.image.width,ref.image.height)
+    const w = ref.image.width * scale, h = ref.image.height * scale
+    ctx.drawImage(ref.image,ref.x - w/2,ref.y - h/2,w,h)
+    ctx.globalAlpha = 1
+  }
+  if (!$('guides').checked) return
+  ctx.fillStyle = '#87ffe2'
+  for (const [x,y] of data.anchors.filter(Boolean)) {
+    if (data.yaw[column] === 0) ctx.fillRect(x-2,y-2,4,4)
+    else ctx.fillRect(0,Math.floor(y),size,0.6)
+  }
+  if (Math.abs(data.yaw[column]) === 90) {
+    for (const [key,color] of [['source','#ffb472'],['neutral','#87ffe2']]) {
+      ctx.fillStyle = color
+      data.profileX[key].forEach((x,y) => {
+        if (x !== null) ctx.fillRect(column === 0 ? size-1-x : x,y,1,1)
+      })
+    }
+  }
+}
+function draw() {
+  if (!sheet.naturalWidth) return
+  buttons.forEach((b,i) => b.setAttribute('aria-pressed',String(i===column)))
+  const yaw = data.yaw[column], row = $('right').selectedIndex
+  const pixels = data.pixels[yaw][row===4 ? 'blink' : row===5 ? 'jaw' : 'neutral']
+  $('stats').textContent = row===1 ? 'Source mesh · no separate eye or mouth panels' :
+    'Visible pixels on right · eyes ' + pixels[0] + ' / ' + pixels[1] + ' · lining ' + pixels[2] + ' · teeth + tongue ' + pixels[3]
+  $('note').textContent = yaw===0 ? 'Seven original marks locate the eye corners, mouth corners and chin.' :
+    Math.abs(yaw)===90 ? 'Orange traces the original profile. Mint traces the neutral rig. Hair can cover skin.' :
+    'Horizontal lines show the original guide heights. Check the far eye and the cheek beside the mouth.'
+  const ref = current()
+  $('after').classList.toggle('drag',!!ref)
+  for (const id of ['zoom','opacity','clear']) $(id).disabled = !ref
+  $('zoom').value = ref?.zoom ?? 0
+  $('opacity').value = ref?.opacity ?? 0.45
+  $('status').textContent = ref?.name ?? ''
+  render('before',$('left').selectedIndex)
+  render('after',row)
+}
+$('guides').onchange = draw
+$('clear').onclick = () => { art.delete(column); draw() }
+for (const id of ['zoom','opacity']) $(id).oninput = () => {
+  if (current()) current()[id] = Number($(id).value)
+  draw()
+}
+$('art').onchange = async event => {
+  const file = event.target.files[0]
+  if (!file) return
+  event.target.value = ''
+  const target = column, image = new Image()
+  image.src = URL.createObjectURL(file)
+  try {
+    await image.decode()
+    art.set(target,{image,name:file.name,x:size/2,y:size/2,opacity:0.45,zoom:0})
+    draw()
+  } catch { $('status').textContent = 'Choose a readable PNG, JPEG or WebP image.' }
+  finally { URL.revokeObjectURL(image.src) }
+}
+const canvas = $('after')
+let drag
+canvas.onpointerdown = e => {
+  if (!current()) return
+  canvas.setPointerCapture(e.pointerId)
+  drag = [e.clientX,e.clientY,current().x,current().y]
+}
+canvas.onpointermove = e => {
+  if (!current() || !canvas.hasPointerCapture(e.pointerId)) return
+  const scale = size / canvas.getBoundingClientRect().width
+  current().x = drag[2] + (e.clientX - drag[0])*scale
+  current().y = drag[3] + (e.clientY - drag[1])*scale
+  render('after',$('right').selectedIndex)
+}
+sheet.onload = draw
+sheet.src = 'data:image/png;base64,__SHEET__'
+</script>
+</html>

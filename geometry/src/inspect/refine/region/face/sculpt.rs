@@ -1,9 +1,12 @@
 //! A neutral, closed facial surface. All lengths below are fractions of eye spacing.
-//! Displace only in +Z/-Z to retain front projection and painted feature placement.
+//! Relief retains the front projection. An optional second pass changes proportions.
 use super::super::construct::Surface;
 use super::*;
 use std::collections::HashMap;
 mod expression;
+pub use expression::EyeStyle;
+mod head;
+pub use head::{Head, Profile, ShapeReport};
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -13,6 +16,10 @@ pub struct Relief {
     pub lips: f64,
     pub cheeks: f64,
     pub detail: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub head: Option<Head>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub eye_style: Option<EyeStyle>,
 }
 impl Default for Relief {
     fn default() -> Self {
@@ -22,6 +29,8 @@ impl Default for Relief {
             lips: 0.7,
             cheeks: 0.3,
             detail: 2,
+            head: None,
+            eye_style: None,
         }
     }
 }
@@ -36,6 +45,7 @@ pub struct Sculpt {
     pub max_depth_percent: f64,
     pub before: Vec<Views>,
     pub after: Vec<Views>,
+    pub shape: Option<ShapeReport>,
 }
 
 fn midpoint(a: XY, b: XY) -> XY {
@@ -70,7 +80,7 @@ impl Features {
         ]
     }
 
-    fn new(fit: &Alignment, guides: &Guides, frame: &Frame) -> Check<Self> {
+    fn new(fit: &Alignment, guides: &Guides, frame: &Frame, match_front: bool) -> Check<Self> {
         let mut anchors = [[0.; 2]; 7];
         let scale = frame.span / (0.91 * SIZE as f64);
         let [a, b, _, _, _, _] = fit.matrix;
@@ -83,7 +93,13 @@ impl Features {
             // are deliberately excluded, including the independent nose check.
             let dx = pair.reference[0] - hit.projected[0];
             let dy = pair.reference[1] - hit.projected[1];
-            let k = 0.25 * pair.weight() * scale / (a * a + b * b);
+            // When fitting proportions the whole surface will move. Start
+            // from the original guides to avoid applying the offset twice.
+            let k = if match_front {
+                0.
+            } else {
+                0.25 * pair.weight() * scale / (a * a + b * b)
+            };
             anchors[i] = [
                 hit.position[0] + k * (a * dx + b * dy),
                 hit.position[1] - k * (a * dy - b * dx),
@@ -390,7 +406,7 @@ fn pack(src: &Analysis, mesh: &Surface, inside: &[bool]) -> Check<Vec<u8>> {
 }
 
 fn compare_views(src: &Analysis, frame: &Frame, pivot: V) -> Check<Vec<Views>> {
-    [0_f64, 35., -35.]
+    [0_f64, 35., -35., 90., -90.]
         .into_iter()
         .map(|angle| {
             let (s, c) = angle.to_radians().sin_cos();
@@ -427,6 +443,7 @@ struct Prepared {
     pivot: V,
     moved: usize,
     max_depth: f64,
+    shape: Option<ShapeReport>,
 }
 
 impl Guides {
@@ -440,7 +457,7 @@ impl Guides {
         }
         let (fit, src, hits) = self.registration(bytes, image)?;
         let frame = crop_frame(&src.points, self.crop)?;
-        let f = Features::new(&fit, self, &frame)?;
+        let mut f = Features::new(&fit, self, &frame, r.head.is_some_and(|h| h.match_front))?;
         let mut inside = island(&src, &hits, &frame, &f)?;
         let mut mesh = Surface::load(&src)?;
         let base = Base::new(&src, &inside, f.spacing)?;
@@ -516,6 +533,14 @@ impl Guides {
             f.origin[1],
             fit.anchors[1].as_ref().unwrap().position[2],
         ];
+        let (result, shape) = if let Some(head) = r.head {
+            let (bytes, report) = head.apply(&edited, &mut f, self, &frame, pivot, &original)?;
+            moved = report.moved;
+            max_depth = report.max_depth;
+            (bytes, Some(report))
+        } else {
+            (result, None)
+        };
         Ok(Prepared {
             result,
             features: f,
@@ -524,16 +549,23 @@ impl Guides {
             pivot,
             moved,
             max_depth,
+            shape,
         })
     }
 
     pub fn sculpt(&self, bytes: &[u8], image: &[u8], r: Relief) -> Check<Sculpt> {
+        if r.eye_style.is_some() {
+            return Err(
+                "Illustrated eyes require an expression rig. Use expression-rig or remove eye_style.",
+            );
+        }
         let Prepared {
             result,
             frame,
             pivot,
             moved,
             max_depth,
+            shape,
             ..
         } = self.prepare(bytes, image, r)?;
         let src = read(bytes)?;
@@ -543,6 +575,7 @@ impl Guides {
             added: edited.points.len() - src.points.len(),
             triangles: edited.faces.len(),
             max_depth_percent: max_depth * 100.,
+            shape,
             before: compare_views(&src, &frame, pivot)?,
             after: compare_views(&edited, &frame, pivot)?,
             bytes: result,

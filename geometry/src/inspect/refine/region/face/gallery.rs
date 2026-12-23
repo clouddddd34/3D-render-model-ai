@@ -1,5 +1,7 @@
-//! Two self-contained regression characters. Shape and paint are analytic,
+//! Self-contained regression characters. Shape and paint are analytic,
 //! so the gallery needs no image downloads, inference weights or private GLBs.
+mod eye_study;
+mod proportion_study;
 use super::*;
 use serde_json::json;
 use std::{
@@ -16,6 +18,42 @@ struct Character {
     lips: f64,
 }
 impl Character {
+    fn guides(&self, bytes: &[u8], src: &Analysis) -> (Guides, Vec<u8>) {
+        let crop = Crop {
+            center: [0.5, 0.1],
+            width: 0.215,
+        };
+        let frame = crop_frame(&src.points, crop).unwrap();
+        let reference = STANDARD.decode(views(bytes, crop).unwrap().color).unwrap();
+        let d = self.spacing;
+        let anchors = [
+            [-0.755 * d, self.eyes],
+            [-0.245 * d, self.eyes],
+            [0.245 * d, self.eyes],
+            [0.755 * d, self.eyes],
+            [-0.24 * d, self.lips],
+            [0.24 * d, self.lips],
+            [0., 0.652],
+        ]
+        .map(|[x, y]| {
+            let [x, y, _] = frame.pixel([x as f32, y as f32, 0.], Camera::Front);
+            let model = [x as usize, y as usize];
+            Some(Pair {
+                model,
+                reference: model.map(|n| n as f64 + 0.5),
+                confidence: Confidence::Visible,
+            })
+        });
+        let guides = Guides {
+            source: checksum(bytes),
+            reference: checksum(&reference),
+            size: [384, 384],
+            crop,
+            anchors,
+            checks: [None; 4],
+        };
+        (guides, reference)
+    }
     fn surface(&self, u: f64, v: f64) -> V {
         let (s, c) = ((u - 0.5) * TAU).sin_cos();
         let (h, r) = ((0.5 - v) * PI).sin_cos();
@@ -50,7 +88,11 @@ impl Character {
         let side = if self.warm { flow + 0.04 } else { 0.052 - flow };
         let line =
             0.923 - 0.48 * side.abs() + 0.01 * (flow * 94.).sin() + 0.005 * (flow * 177.).cos();
-        if z < 0. || y > line.max(0.855) || (z < 0.093 && y > 0.766 + 0.035 * (flow * 121.).sin()) {
+        // Anchor each temple lock to a longitude. The previous height-dependent
+        // phase could leave detached flecks of hair on the cheek during a turn.
+        let temple = (u - 0.5).abs() * TAU;
+        let tip = 0.745 + 0.049 * ((temple - 0.96) / 0.38).abs().min(1.);
+        if z < 0. || y > line.max(0.855) || (temple > 0.88 && y > tip) {
             let gloss = (-(y - 0.934 - 0.012 * (flow * 65.).cos()).powi(2) / 0.00045).exp();
             skin = mix(
                 hair,
@@ -228,7 +270,7 @@ impl Character {
     }
 }
 
-fn render(src: &Analysis, frame: &Frame, angle: f64, weights: &[(usize, f32)]) -> [RgbImage; 2] {
+pub(super) fn posed(src: &Analysis, weights: &[(usize, f32)]) -> Vec<[f32; 3]> {
     let mut points = src.points.clone();
     for &(index, w) in weights {
         let target = &src.doc["meshes"][0]["primitives"][0]["targets"][index];
@@ -250,12 +292,22 @@ fn render(src: &Analysis, frame: &Frame, angle: f64, weights: &[(usize, f32)]) -
             }
         }
     }
+    points
+}
+
+fn rotated(src: &Analysis, angle: f64, weights: &[(usize, f32)], pivot: [f64; 2]) -> Vec<[f32; 3]> {
+    let mut points = posed(src, weights);
     let (s, c) = angle.to_radians().sin_cos();
     for p in &mut points {
-        let (x, z) = (p[0] as f64, p[2] as f64 - 0.09);
-        p[0] = (x * c + z * s) as f32;
-        p[2] = (z * c - x * s + 0.09) as f32;
+        let (x, z) = (p[0] as f64 - pivot[0], p[2] as f64 - pivot[1]);
+        p[0] = (x * c + z * s + pivot[0]) as f32;
+        p[2] = (z * c - x * s + pivot[1]) as f32;
     }
+    points
+}
+
+fn render(src: &Analysis, frame: &Frame, angle: f64, weights: &[(usize, f32)]) -> [RgbImage; 2] {
+    let points = rotated(src, angle, weights, [0., 0.09]);
     let hits = raster(src, &points, frame, Camera::Front, None).unwrap();
     if angle == 0. && src.doc["meshes"][0]["extras"]["facePanelTriangles"].is_array() {
         let panels: [[usize; 2]; 3] =
@@ -336,39 +388,7 @@ fn character_gallery() {
         fs::create_dir(&dir).unwrap();
         let bytes = ch.model();
         let src = read(&bytes).unwrap();
-        let crop = Crop {
-            center: [0.5, 0.1],
-            width: 0.215,
-        };
-        let frame = crop_frame(&src.points, crop).unwrap();
-        let reference = STANDARD.decode(views(&bytes, crop).unwrap().color).unwrap();
-        let d = ch.spacing;
-        let anchors = [
-            [-0.755 * d, ch.eyes],
-            [-0.245 * d, ch.eyes],
-            [0.245 * d, ch.eyes],
-            [0.755 * d, ch.eyes],
-            [-0.24 * d, ch.lips],
-            [0.24 * d, ch.lips],
-            [0., 0.652],
-        ]
-        .map(|[x, y]| {
-            let [x, y, _] = frame.pixel([x as f32, y as f32, 0.], Camera::Front);
-            let model = [x as usize, y as usize];
-            Some(Pair {
-                model,
-                reference: model.map(|n| n as f64 + 0.5),
-                confidence: Confidence::Visible,
-            })
-        });
-        let guides = Guides {
-            source: checksum(&bytes),
-            reference: checksum(&reference),
-            size: [384, 384],
-            crop,
-            anchors,
-            checks: [None; 4],
-        };
+        let (guides, reference) = ch.guides(&bytes, &src);
         fs::write(dir.join("source.glb"), &bytes).unwrap();
         fs::write(dir.join("front.png"), &reference).unwrap();
         fs::write(
@@ -381,6 +401,8 @@ fn character_gallery() {
             .unwrap();
         fs::write(dir.join("rig.glb"), &output).unwrap();
         let rig = read(&output).unwrap();
+        eye_study::compare(&ch, &bytes, &guides, &reference, &rig, &dir);
+        turntable::review(&src, &rig, &guides, &dir);
         let panels: [[usize; 2]; 3] =
             serde_json::from_value(rig.doc["meshes"][0]["extras"]["facePanelTriangles"].clone())
                 .unwrap();

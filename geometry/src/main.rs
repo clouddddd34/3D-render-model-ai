@@ -3,6 +3,16 @@ use skeuos::{Part, inspect_glb, keep_largest};
 use std::{env, fs, io::Write};
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args_os().collect();
+    if args.get(1).is_some_and(|a| a == "cel-style") {
+        if args.len() != 5 {
+            return Err("Usage: skeuos cel-style expression.glb cel.json new.glb".into());
+        }
+        let style: skeuos::face::Cel = serde_json::from_slice(&fs::read(&args[3])?)?;
+        let result = style.apply(&fs::read(&args[2])?)?;
+        fs::File::create_new(&args[4])?.write_all(&result)?;
+        println!("Cel rig saved, checksum {}", skeuos::checksum(&result));
+        return Ok(());
+    }
     if args.get(1).is_some_and(|a| a == "expression-rig") {
         if !(6..=8).contains(&args.len()) {
             return Err("Usage: skeuos expression-rig guides.json source.glb reference.png new.glb [relief.json] [speech.json]".into());
@@ -43,7 +53,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let result = guides.sculpt(&fs::read(&args[3])?, &fs::read(&args[4])?, settings)?;
         fs::create_dir(dir)?;
         for (stage, views) in [("before", &result.before), ("after", &result.after)] {
-            for (angle, v) in ["front", "positive", "negative"].into_iter().zip(views) {
+            for (angle, v) in [
+                "front",
+                "positive",
+                "negative",
+                "left-profile",
+                "right-profile",
+            ]
+            .into_iter()
+            .zip(views)
+            {
                 for (layer, png) in [("clay", &v.clay), ("wire", &v.wire), ("texture", &v.color)] {
                     fs::File::create_new(dir.join(format!("{stage}-{angle}-{layer}.png")))?
                         .write_all(&STANDARD.decode(png)?)?;
@@ -53,6 +72,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         fs::File::create_new(dir.join("relief.json"))?
             .write_all(&serde_json::to_vec_pretty(&settings)?)?;
         fs::File::create_new(dir.join("model.glb"))?.write_all(&result.bytes)?;
+        if let Some(report) = &result.shape {
+            fs::File::create_new(dir.join("shape.json"))?
+                .write_all(&serde_json::to_vec_pretty(report)?)?;
+        }
         println!(
             "{} vertices moved, {} added, {} triangles, maximum depth {:.2}% of eye spacing, checksum {}",
             result.moved,

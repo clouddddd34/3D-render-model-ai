@@ -1,0 +1,14 @@
+{
+  "eyes": 0.8,
+  "nose": 0.55,
+  "lips": 0.7,
+  "cheeks": 0.3,
+  "detail": 2,
+  "eye_style": {
+    "iris": [236, 169, 53],
+    "size": 1.0,
+    "shine": 0.95,
+    "lashes": 0.8,
+    "brows": 0.65
+  }
+}

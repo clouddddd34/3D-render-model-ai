@@ -2,6 +2,10 @@
 
 Research and local benchmark · 23 December 2026
 
+**Follow-up study.** [Phase 9.3e](ANIME_FACE.md) measures the exported face from five angles, checks the lid seam under head rotation and compares guide proportions with an illustrated turnaround.
+
+[Phase 9.3f](ANIME_FACE.md#phase-93f--test-the-head-shape) compares front and paired profile fitting. [Phase 9.3g](ANIME_FACE.md#phase-93g--check-the-eyes) follows the moving lashes and iris through five blink positions. [Try the illustrated eye controls](PHASE9.md#phase-93g--illustrated-eyes) on an expression rig.
+
 **Start by lining up the eyes, nose and lips on the unrigged face.** Preserve the character's illustrated proportions. Give the eyelids and mouth deliberate contours before adding small surface details. The first useful result is a face that still reads correctly with the texture hidden and the head turned.
 
 The benchmark, offline comparison viewer, [seven-anchor alignment preview](PHASE9.md#phase-93a--align-facial-features), [neutral sculpt](PHASE9.md#phase-93b--sculpt-a-neutral-face) and [expression rig](PHASE9.md#phase-93c--preview-expressions) are implemented. No external model was installed or evaluated. The source GLBs remained byte-identical.

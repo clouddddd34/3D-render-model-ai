@@ -7,7 +7,8 @@ import { ArrowDownToLine, ChevronDown, Frame, Grid3X3, ImagePlus, X } from 'luci
 import { Viewport, type CameraAngle, type Defects, type MeshStats, type Pose, type Shading } from './Viewport';
 import { useThumbnail } from './thumbnails';
 import { RegionEditor } from './RegionEditor';
-import { ExpressionControls, FaceAlignment } from './FaceAlignment';
+import { CelControls, ExpressionControls, FaceAlignment } from './FaceAlignment';
+import { defaultCel } from './cel';
 import { Modeling, type Design } from './Modeling';
 import { AssistantSetup } from './AssistantSetup';
 import './style.css';
@@ -500,6 +501,17 @@ function App() {
   const [stage, setStage] = useState('');
   const [elapsed, setElapsed] = useState(0);
   const [shading, setShading] = useState<Shading>('Material');
+  const [cel, setCel] = useState(defaultCel);
+  const modelStats = useCallback((next: MeshStats | null) => {
+    setStats(next);
+    setCel(next?.cel ?? defaultCel);
+    if (next?.cel) {
+      setShading('Cel');
+      setWireframe(false);
+    } else {
+      setShading(previous => previous === 'Cel' ? 'Material' : previous);
+    }
+  }, []);
   const [wireframe, setWireframe] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [frameRequest, setFrameRequest] = useState(0);
@@ -790,6 +802,7 @@ function App() {
       <Menu name="View" actions={[
         { label: 'Material', checked: shading === 'Material', radio: true, disabled: !stats, run: () => { setShading('Material'); setWireframe(false); } },
         { label: 'Clay', checked: shading === 'Clay', radio: true, disabled: !stats, run: () => { setShading('Clay'); setWireframe(false); } },
+        { label: 'Cel', checked: shading === 'Cel', radio: true, disabled: !stats?.expressions, run: () => { setShading('Cel'); setWireframe(false); } },
         { label: 'Wireframe', checked: wireframe, disabled: !stats, run: () => setWireframe(value => !value) },
         { label: 'Frame model', shortcut: 'F', run: frameModel, disabled: !stats },
       ]}/>
@@ -898,6 +911,7 @@ function App() {
                 setShading(event.target.value as Shading); setWireframe(false);
               }}>
                 <option value="Material">Material</option><option value="Clay">Clay</option>
+                {stats?.expressions && <option value="Cel">Cel</option>}
               </select><ChevronDown size={14} aria-hidden="true"/>
             </label>
             <button type="button" className="icon-button" aria-label="Wireframe" title="Wireframe" aria-pressed={wireframe} disabled={!stats} onClick={() => setWireframe(value => !value)}><Grid3X3 size={16}/></button>
@@ -905,7 +919,7 @@ function App() {
           </div>
         </div>
         <div className="viewport-stage">
-          <Viewport model={model} shading={shading} wireframe={wireframe} pose={pose} defects={overlay} frameRequest={frameRequest} faceRequest={faceRequest} onStats={setStats} onError={setViewError}/>
+          <Viewport model={model} shading={shading} cel={cel} wireframe={wireframe} pose={pose} defects={overlay} frameRequest={frameRequest} faceRequest={faceRequest} onStats={modelStats} onError={setViewError}/>
           {viewportMessage && <p className={'viewport-message' + (viewError ? ' viewport-error' : '')}>{viewportMessage}</p>}
           {stats && <p className="viewport-hint">Drag to orbit · Scroll to zoom</p>}
         </div>
@@ -933,6 +947,12 @@ function App() {
             <h2>Pose preview · {stats.joints} joints</h2>
             <PoseControls pose={pose} change={setPose}/>
             {stats.expressions && <>
+              {shading==='Cel' && !wireframe && <>
+                <h2>Cel lighting</h2>
+                <CelControls value={cel} change={setCel}/>
+                <p className="field-hint">Preview only. Export keeps the saved lighting.</p>
+                {stats.cel && <button onClick={()=>setCel(stats.cel!)}>Restore saved lighting</button>}
+              </>}
               <h2>Expressions</h2>
               <ExpressionControls pose={pose} change={setPose} speech={stats.speech} focus={() => setFaceRequest(n => n+1)}/>
             </>}

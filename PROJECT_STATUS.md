@@ -14,6 +14,14 @@ Build **Skeuos**, our Rust geometry engine, as the shared quality layer for Stud
 
 ## Current status
 
+- **Phase 9.3h** adds [Cel lighting and outlines](geometry/PHASE9.md#phase-93h--cel-lighting-and-outlines) to Studio expression rigs. Skeuos stores the settings in GLB extras and preserves the original material and animation. The local run passed 88 geometry tests and 12 Studio tests. Headless WebGL checks covered Ember, Tide, Lumen and Ultra. Other viewers need a compatible shader to reproduce the Studio look.
+
+- **Phase 9.3g** adds [illustrated eyes](geometry/PHASE9.md#phase-93g--illustrated-eyes) in Skeuos and Studio. The style is optional. It adds layered iris color, baked glints, tapered lashes and relief beneath the source brows. The [blink study](geometry/ANIME_FACE.md#phase-93g--check-the-eyes) checks both gaze directions on Ember and Tide. The illustrated style applies to expression rigs. Static sculpts retain the original eye artwork.
+
+- **Phase 9.3f** adds [optional head shaping and profile fitting](geometry/PHASE9.md#phase-93f--head-shape-and-profile) to Skeuos and Studio. The [Lumen experiment](geometry/ANIME_FACE.md#phase-93f--test-the-head-shape) reduced median projected errors at both held-out angles while preserving the front coordinates. These results cover a synthetic mesh and known target. Manual profile marks, hair occlusion and integrated neck geometry need broader testing.
+
+- **Phase 9.3e** adds [five-angle face comparisons](geometry/ANIME_FACE.md) to the gallery and local Ultra tests. The offline viewer supports optional reference overlays. Skeuos now closes the eyelids along a shared 3D seam and samples binding weights there. Three.js verified both seams during a head turn on all three exports. The local run passed 81 geometry and 10 Studio tests including opt-in cases. Next, test head proportions against independently aligned front and side drawings.
+
 - **Phase 9.3d** adds [gaze and timed speech](geometry/PHASE9.md#phase-93d--gaze-and-speech) in Skeuos and Studio. The single-primitive GLB contains 15 body joints, 15 facial targets, 16 teeth, a tongue and a silent clip. The [CPU gallery](geometry/PHASE9.md#run-the-character-gallery) builds Ember and Tide from source. Three.js reopened both and the local Ultra export. The full local run passed 80 geometry tests and 10 Studio tests. Audio analysis, independent profile fitting and wider generated-character coverage remain open.
 
 - **Phase 9.3c** adds [expression rigs](geometry/PHASE9.md#phase-93c--preview-expressions) to Skeuos and Studio. Independent blinks, brow raise, smile and jaw opening work alongside the body rig. Ultra passed front-view closure, motion and Three.js pose checks. Broader character validation remains open.

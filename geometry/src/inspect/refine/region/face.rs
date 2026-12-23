@@ -3,10 +3,14 @@
 use super::*;
 use crate::checksum;
 use std::io::Cursor;
+mod cel;
+pub use cel::Cel;
 #[cfg(test)]
 mod gallery;
 mod sculpt;
-pub use sculpt::{Relief, Sculpt};
+#[cfg(test)]
+pub(super) mod turntable;
+pub use sculpt::{EyeStyle, Head, Profile, Relief, Sculpt, ShapeReport};
 
 #[derive(Serialize, Deserialize, Clone, Copy)]
 #[serde(rename_all = "lowercase")]

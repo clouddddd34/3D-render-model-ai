@@ -36,6 +36,32 @@ function checkCrossings(mesh, ids) {
   }
 }
 
+// Find paired margins by their closed positions, independent of vertex order.
+// UV duplicates share a rest position and must not count as lid contacts.
+function checkLidContact(mesh, channel) {
+  const g = mesh.geometry
+  const blink = g.morphAttributes.position[channel]
+  const buckets = new Map()
+  mesh.morphTargetInfluences.fill(0)
+  mesh.morphTargetInfluences[channel] = 1
+  let contacts = 0
+  for (let i = 0; i < blink.count; i++) {
+    const delta = new Vector3().fromBufferAttribute(blink, i)
+    if (!delta.lengthSq()) continue
+    const rest = new Vector3().fromBufferAttribute(g.attributes.position, i)
+    const key = rest.clone().add(delta).toArray().map(Math.fround).join(',')
+    const other = buckets.get(key)
+    if (other && rest.distanceTo(other.rest) > 1e-6) {
+      const a = mesh.getVertexPosition(i, new Vector3())
+      const b = mesh.getVertexPosition(other.i, new Vector3())
+      assert.ok(a.distanceTo(b) < 1e-8, 'Lid seam separated under head rotation')
+      contacts++
+    }
+    buckets.set(key, { i, rest })
+  }
+  assert.equal(contacts, 31, 'Both eyelids must meet between the two fixed corners')
+}
+
 export function checkExpressions(mesh, scene, animations) {
   const g = mesh.geometry
   const { position, normal } = g.attributes
@@ -87,6 +113,8 @@ export function checkExpressions(mesh, scene, animations) {
   }
   head.rotation.y = 0.42
   scene.updateMatrixWorld(true)
+  checkLidContact(mesh, 0)
+  checkLidContact(mesh, 1)
   for (const [lo, hi] of mesh.userData.facePanelTriangles.slice(0,2)) {
     for (const i of new Set(ix.slice(3*lo, 3*hi))) {
       mesh.morphTargetInfluences.fill(0)
