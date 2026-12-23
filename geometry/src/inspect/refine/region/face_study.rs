@@ -259,9 +259,10 @@ fn expression_round_trip() {
             .is_none()
     );
     let mesh = &model.doc["meshes"][0];
-    assert_eq!(mesh["weights"], json!([0., 0., 0., 0., 0.]));
+    assert_eq!(mesh["weights"], json!(vec![0.; 15]));
     let targets = mesh["primitives"][0]["targets"].as_array().unwrap();
-    assert_eq!(targets.len(), 5);
+    assert_eq!(targets.len(), 15);
+    assert_eq!(model.doc["animations"][0]["name"], "Speech");
     let mut deltas = vec![];
     for target in targets {
         let mut delta = vec![[0f32; 3]; model.points.len()];
@@ -326,7 +327,11 @@ fn expression_round_trip() {
             serde_json::from_value(mesh["extras"]["facePanelTriangles"].clone()).unwrap();
         let visible =
             panels.map(|[lo, hi]| hits.iter().filter(|h| (lo..hi).contains(&h.face)).count());
-        println!("{name} visible eye and mouth pixels {visible:?}");
+        let oral = hits
+            .iter()
+            .filter(|h| h.face != usize::MAX && h.face >= panels[2][1])
+            .count();
+        println!("{name} visible eyes and lining {visible:?}, teeth and tongue {oral}");
         for i in 0..2 {
             let [lo, hi] = panels[i];
             for &id in model.faces[lo..hi].iter().flatten() {
@@ -340,8 +345,9 @@ fn expression_round_trip() {
         }
         if weights[4] == 0. {
             assert_eq!(visible[2], 0);
+            assert_eq!(oral, 0);
         } else {
-            assert!(visible[2] > 100);
+            assert!(visible[2] + oral > 100 && oral > 30);
         }
         if let Some(dir) = &dir {
             let [clay, _, color] = face::shade(&model, &points, &hits, |_, _| {}).unwrap();

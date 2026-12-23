@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { Ray, Vector3 } from 'three'
+import { AnimationMixer, Ray, Vector3 } from 'three'
 
 // Sweep only the front facial patch of Ultra. Skip shared vertices (UV
 // duplicates included). This detects crossings, not coplanar contact.
@@ -36,20 +36,22 @@ function checkCrossings(mesh, ids) {
   }
 }
 
-export function checkExpressions(mesh, scene) {
+export function checkExpressions(mesh, scene, animations) {
   const g = mesh.geometry
   const { position, normal } = g.attributes
   const ix = g.index.array
-  const names = ['blinkLeft','blinkRight','browRaise','smile','jawOpen']
-  assert.deepEqual(mesh.morphTargetInfluences, [0,0,0,0,0])
+  const names = ['blinkLeft','blinkRight','browRaise','smile','jawOpen',
+    'leftLookLeft','leftLookRight','leftLookUp','leftLookDown',
+    'rightLookLeft','rightLookRight','rightLookUp','rightLookDown','lipRound','tongueUp']
+  assert.deepEqual(mesh.morphTargetInfluences, names.map(() => 0))
   assert.deepEqual(Object.keys(mesh.morphTargetDictionary), names)
   assert.ok(g.morphTargetsRelative)
   const head = mesh.skeleton.getBoneByName('head')
   const relevant = []
   for (let i = 0; i < ix.length; i += 3) {
     const j = ix[i]
-    if (position.getY(j) > 0.702 && position.getY(j) < 0.85 &&
-        position.getZ(j) > 0.112 && Math.abs(position.getX(j)) < 0.095) relevant.push(i)
+    if (position.getY(j) > 0.675 && position.getY(j) < 0.875 &&
+        position.getZ(j) > 0.073 && Math.abs(position.getX(j)) < 0.12) relevant.push(i)
   }
   assert.ok(relevant.length > 5000)
   const rest = new Vector3(), delta = new Vector3(), actual = new Vector3(), n = new Vector3()
@@ -63,7 +65,7 @@ export function checkExpressions(mesh, scene) {
       if (!delta.lengthSq()) continue
       moved++
       rest.fromBufferAttribute(position, i)
-      assert.ok(rest.y > 0.68)
+      assert.ok(rest.y > 0.62)
       if (k < 2) assert.ok(k === 0 ? rest.x < 0 : rest.x > 0)
       for (const w of [0,0.25,0.5,0.75,1]) {
         mesh.morphTargetInfluences[k] = w
@@ -77,8 +79,10 @@ export function checkExpressions(mesh, scene) {
     assert.ok(moved > 100)
     console.log(name, moved, 'moving vertices')
   }
-  for (const weights of [[0,0,0,0,0],[1,1,0,0,0],[0,0,0,1,0],[0,0,0,0,1],[0.5,0.5,0.5,0.5,0.5],[1,1,1,1,1]]) {
-    mesh.morphTargetInfluences = weights
+  for (const weights of [[0,0,0,0,0],[1,1,0,0,0],[0,0,0,1,0],[0,0,0,0,1],[0.5,0.5,0.5,0.5,0.5],[1,1,1,1,1],
+      [0,0,0,0,1,1,0,1,0,0,1,0,1,1,1],[1,1,1,1,1,0,1,0,1,1,0,1,0,1,1]]) {
+    mesh.morphTargetInfluences.fill(0)
+    weights.forEach((value,i) => { mesh.morphTargetInfluences[i] = value })
     checkCrossings(mesh, relevant)
   }
   head.rotation.y = 0.42
@@ -94,4 +98,19 @@ export function checkExpressions(mesh, scene) {
   mesh.morphTargetInfluences.fill(0)
   head.rotation.y = 0
   scene.updateMatrixWorld(true)
+  const clip = animations.find(a => a.name === 'Speech')
+  assert.ok(clip && clip.validate() && clip.duration > 0)
+  const mixer = new AnimationMixer(scene)
+  mixer.clipAction(clip).play()
+  let maximum = 0
+  for (const time of clip.tracks[0].times) {
+    mixer.setTime(time)
+    const w = mesh.morphTargetInfluences
+    assert.ok(w.every(a => a >= 0 && a <= 1))
+    maximum = Math.max(maximum,w[4])
+    if (time === 0 || time === clip.duration) assert.ok(w.every(a => a === 0))
+  }
+  assert.ok(maximum > 0)
+  mixer.stopAllAction()
+  console.log('Speech clip', clip.duration, 'seconds')
 }

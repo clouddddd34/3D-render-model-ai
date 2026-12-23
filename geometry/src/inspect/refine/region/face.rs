@@ -3,8 +3,50 @@
 use super::*;
 use crate::checksum;
 use std::io::Cursor;
+#[cfg(test)]
+mod gallery;
 mod sculpt;
 pub use sculpt::{Relief, Sculpt};
+
+#[derive(Serialize, Deserialize, Clone, Copy)]
+#[serde(rename_all = "lowercase")]
+pub enum Viseme {
+    Rest,
+    M,
+    A,
+    E,
+    O,
+    L,
+    F,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy)]
+#[serde(deny_unknown_fields)]
+pub struct Cue {
+    pub seconds: f32,
+    pub shape: Viseme,
+}
+
+pub fn example_speech() -> Vec<Cue> {
+    serde_json::from_str(include_str!("../../../../examples/speech.json"))
+        .expect("bundled speech cues")
+}
+
+fn validate_speech(cues: &[Cue]) -> Check<()> {
+    if !(2..=2048).contains(&cues.len())
+        || cues[0].seconds != 0.
+        || !matches!(cues[0].shape, Viseme::Rest)
+        || !matches!(cues.last().unwrap().shape, Viseme::Rest)
+        || cues.windows(2).any(|w| {
+            !w[1].seconds.is_finite() || w[1].seconds <= w[0].seconds || w[1].seconds > 300.
+        })
+    {
+        return Err(
+            "Use 2–2048 timed poses from rest at zero to rest within 300 seconds, in increasing time order.",
+        );
+    }
+    Ok(())
+}
 
 type XY = [f64; 2];
 

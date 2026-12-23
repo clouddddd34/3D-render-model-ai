@@ -9,8 +9,8 @@ export type CameraAngle = 'front' | 'rear' | 'positiveX' | 'negativeX';
 const directions: Record<CameraAngle, [number, number, number]> = {
   front: [0, 0, 1], rear: [0, 0, -1], positiveX: [1, 0, 0], negativeX: [-1, 0, 0],
 };
-export interface MeshStats { vertices: number; triangles: number; joints?: number; expressions?: boolean }
-export interface Pose { joint: string; degrees: number; skeleton: boolean; weights?: Record<string, number> }
+export interface MeshStats { vertices: number; triangles: number; joints?: number; expressions?: boolean; speech?: boolean }
+export interface Pose { joint: string; degrees: number; skeleton: boolean; weights?: Record<string, number>; speaking?: boolean }
 export interface Defects { open: number[][]; multiple: number[][]; winding: number[][]; truncated: boolean }
 interface DisplayOptions { shading: Shading; wireframe: boolean; defects?: Defects; pose?: Pose }
 
@@ -99,6 +99,8 @@ export function Viewport({ model, shading, wireframe, frameRequest, onStats, onE
     let helper: T.SkeletonHelper | undefined;
     let bounds: T.Sphere | undefined;
     let faceBounds: T.Sphere | undefined;
+    let speech: { mesh: T.Mesh; sampler: T.LinearInterpolant; duration: number; mouth: number[] } | undefined;
+    let speechStart: number | undefined;
     let disposed = false;
     let needsRender = true;
     let shown: Defects | undefined;
@@ -141,6 +143,7 @@ export function Viewport({ model, shading, wireframe, frameRequest, onStats, onE
     }
 
     function style(options: DisplayOptions) {
+      if (!options.pose?.speaking) speechStart = undefined;
       markEdges(options.defects);
       if (helper) {
         const p = options.pose;
@@ -180,7 +183,7 @@ export function Viewport({ model, shading, wireframe, frameRequest, onStats, onE
     }
     const face = () => frame('front', faceBounds);
 
-    function show(object: T.Object3D) {
+    function show(object: T.Object3D, animations: T.AnimationClip[]) {
       if (disposed) { disposeModel(object); return; }
       const stats: MeshStats = { vertices: 0, triangles: 0 };
       object.traverse(node => {
@@ -224,6 +227,16 @@ export function Viewport({ model, shading, wireframe, frameRequest, onStats, onE
             faceBounds = new T.Sphere(center, 2.45 * eyeSpacing / longest);
             controls.minDistance = faceBounds.radius * 1.2;
             stats.expressions = true;
+            const clip = animations.find(a => a.name === 'Speech');
+            const track = clip?.tracks.find(t => t.name.endsWith('.morphTargetInfluences'));
+            const names = node.morphTargetDictionary;
+            if (clip && clip.duration > 0 && track && track.getValueSize() === node.morphTargetInfluences?.length &&
+                names.tongueUp !== undefined) {
+              speech = { mesh: node, duration: clip.duration,
+                sampler: new T.LinearInterpolant(track.times, track.values, track.getValueSize()),
+                mouth: ['jawOpen','smile','lipRound','tongueUp'].map(key => names[key]) };
+              stats.speech = true;
+            }
           }
         }
       });
@@ -238,7 +251,7 @@ export function Viewport({ model, shading, wireframe, frameRequest, onStats, onE
     }
 
     if (model) {
-      new GLTFLoader().parseAsync(model, '').then(({ scene }) => show(scene)).catch(() => {
+      new GLTFLoader().parseAsync(model, '').then(({ scene, animations }) => show(scene, animations)).catch(() => {
         if (!disposed) onError('This GLB could not be opened. Try generating the model again.');
       });
     }
@@ -257,6 +270,13 @@ export function Viewport({ model, shading, wireframe, frameRequest, onStats, onE
     resize();
     const render = () => {
       controls.update();
+      if (speech && display.current.pose?.speaking) {
+        const now = performance.now() / 1000;
+        speechStart ??= now;
+        const weights = speech.sampler.evaluate((now - speechStart) % speech.duration);
+        for (const i of speech.mouth) speech.mesh.morphTargetInfluences![i] = weights[i];
+        needsRender = true;
+      }
       if (needsRender) {
         renderer.render(scene, camera);
         needsRender = false;

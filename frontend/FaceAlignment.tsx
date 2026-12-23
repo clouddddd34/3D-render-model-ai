@@ -10,20 +10,59 @@ const channels = {
 };
 const neutral: Pose = { joint: 'head', degrees: 0, skeleton: false };
 
-export function ExpressionControls({ pose, change, focus }: {
-  pose: Pose; change: (next: Pose) => void; focus: () => void;
+export function ExpressionControls({ pose, change, focus, speech }: {
+  pose: Pose; change: (next: Pose) => void; focus: () => void; speech?: boolean;
 }) {
+  const [linked,setLinked] = useState(true);
+  const [page,setPage] = useState<'face'|'gaze'>('face');
+  const gaze = (side: 'left'|'right', horizontal: boolean) => {
+    const pair = (eye: string) => horizontal ? [eye+'LookLeft', eye+'LookRight'] : [eye+'LookDown', eye+'LookUp'];
+    const [low,high] = pair(side);
+    const value = Math.round(((pose.weights?.[high] ?? 0) - (pose.weights?.[low] ?? 0)) * 100);
+    const label = (linked ? 'Both eyes' : 'Screen '+side) + (horizontal ? ' · horizontal' : ' · vertical');
+    return <label><span>{label}<output>{value}</output></span>
+      <input type="range" min={-100} max={100} value={value} aria-label={label} onChange={e => {
+        const weights = { ...pose.weights };
+        for (const eye of linked ? ['left','right'] : [side]) {
+          const [a,b] = pair(eye);
+          weights[a] = Math.max(0,-Number(e.target.value)/100);
+          weights[b] = Math.max(0,Number(e.target.value)/100);
+        }
+        change({ ...pose, weights });
+      }}/>
+    </label>;
+  };
   return <div className="sculpt-options expression-controls">
-    {Object.entries(channels).map(([key, label]) => {
+    {speech && <div className="face-tools">
+      <button aria-pressed={page==='face'} onClick={()=>setPage('face')}>Face</button>
+      <button aria-pressed={page==='gaze'} onClick={()=>setPage('gaze')}>Gaze</button>
+    </div>}
+    {speech && page==='gaze' ? <>
+      <div className="face-tools"><label><input type="checkbox" checked={linked} onChange={e=>{
+        setLinked(e.target.checked);
+        if (e.target.checked) {
+          const weights = { ...pose.weights };
+          for (const axis of ['Left','Right','Up','Down']) weights['rightLook'+axis] = weights['leftLook'+axis] ?? 0;
+          change({ ...pose, weights });
+        }
+      }}/> Link eyes</label></div>
+      {gaze('left',true)}{gaze('left',false)}
+      {!linked && <>{gaze('right',true)}{gaze('right',false)}</>}
+      <small>Negative moves left or down. Positive moves right or up.</small>
+    </> : Object.entries(speech ? { ...channels, lipRound: 'Round lips', tongueUp: 'Lift tongue' } : channels).map(([key, label]) => {
       const value = Math.round((pose.weights?.[key] ?? 0) * 100);
-      return <label key={key}><span>{label}<output>{value}%</output></span>
-        <input type="range" min={0} max={100} value={value} aria-label={label}
+      const playing = pose.speaking && ['smile','jawOpen','lipRound','tongueUp'].includes(key);
+      return <label key={key}><span>{label}<output>{playing ? 'Clip' : value+'%'}</output></span>
+        <input type="range" min={0} max={100} disabled={playing} value={value} aria-label={label}
           onChange={e => change({ ...pose, weights: { ...pose.weights, [key]: +e.target.value / 100 } })}/>
       </label>;
     })}
+    {speech && <button aria-pressed={!!pose.speaking} onClick={()=>change({...pose,speaking:!pose.speaking})}>
+      {pose.speaking ? 'Stop speech' : 'Play speech'} · silent
+    </button>}
     <div className="face-tools">
       <button onClick={focus}>Frame face</button>
-      <button onClick={() => change({ ...pose, weights: {} })}>Reset face</button>
+      <button onClick={() => change({ ...pose, speaking: false, weights: {} })}>Reset face</button>
     </div>
   </div>;
 }
@@ -88,6 +127,7 @@ export function FaceAlignment({ id, front, choose, close, saved }: {
   const [settings, setSettings] = useState(defaults);
   const [preview, setPreview] = useState<Sculpt>();
   const [rig, setRig] = useState<ArrayBuffer>();
+  const [speechPath,setSpeechPath] = useState<string>();
   const [stats, setStats] = useState<MeshStats | null>(null);
   const [pose, setPose] = useState(neutral);
   const [focus, setFocus] = useState(1);
@@ -116,7 +156,7 @@ export function FaceAlignment({ id, front, choose, close, saved }: {
       await invoke('refinement_session', { ticket: key, active: true });
       if (ticket.current !== key) return;
       const bytes = await invoke<ArrayBuffer>('preview_expression_rig', {
-        id, path: reference!.path, guides: recipe(), settings, ticket: key,
+        id, path: reference!.path, guides: recipe(), settings, ticket: key, speechPath,
       });
       if (ticket.current === key) { setLayer('color'); setRig(bytes); }
     });
@@ -271,7 +311,7 @@ export function FaceAlignment({ id, front, choose, close, saved }: {
             <input type="range" min={-25} max={25} value={pose.degrees}
               onChange={e => setPose({ ...pose, degrees: +e.target.value })}/>
           </label>
-          <ExpressionControls pose={pose} change={setPose} focus={() => setFocus(n => n+1)}/>
+          <ExpressionControls pose={pose} change={setPose} speech={stats?.speech} focus={() => setFocus(n => n+1)}/>
         </div>
       </div>
       <footer>
@@ -308,7 +348,15 @@ export function FaceAlignment({ id, front, choose, close, saved }: {
           <button disabled={!!busy} onClick={()=>adjust(defaults)}>Reset settings</button>
         </div>
       </div>
-      <small>Depth is estimated from seven anchors. Preview expressions to add moving eyelids, a lined mouth and an A-pose body rig.</small>
+      <div className="face-tools">
+        <small>Speech · {speechPath?.split(/[\\/]/).pop() ?? 'Built-in demo'}</small>
+        <button disabled={!!busy} onClick={()=>run('Choosing cues…',async()=>{
+          const path = await open({ multiple: false, filters: [{name:'Speech cues',extensions:['json']}] });
+          if (path) setSpeechPath(path);
+        })}>Load speech JSON</button>
+        {speechPath && <button disabled={!!busy} onClick={()=>{setSpeechPath(undefined);setIssue('');}}>Use demo</button>}
+        <small>Preview expressions adds eye and mouth controls to an A-pose rig.</small>
+      </div>
       <footer>
         <div aria-live="polite">{issue ? <p role="alert">{issue}</p> : busy || (preview ?
           preview.moved.toLocaleString()+' moved · '+preview.added.toLocaleString()+' added · '+preview.triangles.toLocaleString()+' triangles' :

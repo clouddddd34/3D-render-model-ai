@@ -265,6 +265,7 @@ dependencies = [
  "boolmesh",
  "crc32fast",
  "image",
+ "png",
  "serde",
  "serde_json",
 ]

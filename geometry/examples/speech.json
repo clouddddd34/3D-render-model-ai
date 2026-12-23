@@ -1,0 +1,15 @@
+[
+  {"seconds":0.00,"shape":"rest"},
+  {"seconds":0.16,"shape":"m"},
+  {"seconds":0.34,"shape":"a"},
+  {"seconds":0.53,"shape":"m"},
+  {"seconds":0.76,"shape":"e"},
+  {"seconds":0.94,"shape":"l"},
+  {"seconds":1.16,"shape":"o"},
+  {"seconds":1.42,"shape":"rest"},
+  {"seconds":1.65,"shape":"f"},
+  {"seconds":1.88,"shape":"a"},
+  {"seconds":2.12,"shape":"l"},
+  {"seconds":2.35,"shape":"o"},
+  {"seconds":2.65,"shape":"rest"}
+]

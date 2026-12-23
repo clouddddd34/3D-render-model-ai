@@ -1313,6 +1313,7 @@ async fn preview_expression_rig(
     path: String,
     guides: skeuos::face::Guides,
     settings: skeuos::face::Relief,
+    speech_path: Option<String>,
     ticket: String,
     store: State<'_, PreviewStore>,
 ) -> StudioResult<Response> {
@@ -1324,8 +1325,19 @@ async fn preview_expression_rig(
                 .map_err(message)?;
         let original = fs::read(dir.join("model.glb")).map_err(message)?;
         let reference = read_image_bytes(input_path(&path)?)?;
+        let speech = if let Some(path) = speech_path {
+            let file = fs::File::open(guide_path(&path)?).map_err(message)?;
+            let mut bytes = Vec::new();
+            file.take(262145).read_to_end(&mut bytes).map_err(message)?;
+            if bytes.len() > 262144 {
+                return Err("Use a speech JSON file up to 256 KiB.".into());
+            }
+            serde_json::from_slice(&bytes).map_err(|e| format!("Invalid speech cues. {e}"))?
+        } else {
+            skeuos::face::example_speech()
+        };
         let bytes = guides
-            .expression_rig(&original, &reference, settings)
+            .speaking_rig(&original, &reference, settings, &speech)
             .map_err(message)?;
         stage_copy(
             &store,

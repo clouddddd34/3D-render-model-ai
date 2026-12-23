@@ -19,13 +19,14 @@ if (!expression) {
   assert.ok(rig.bin.subarray(0, source.bin.length).equals(source.bin))
   for (const key of ['images', 'textures', 'materials']) assert.deepEqual(rig.doc[key], source.doc[key])
 }
-const { scene } = await new GLTFLoader().parseAsync(Uint8Array.from(rig.bytes).buffer, '')
+const { scene, animations } = await new GLTFLoader().parseAsync(Uint8Array.from(rig.bytes).buffer, '')
 scene.updateMatrixWorld(true)
 const mesh = scene.children.find(o => o.isSkinnedMesh)
 assert.equal(mesh.skeleton.bones.length, 15)
 if (expression) {
   const { checkExpressions } = await import('./expressions.mjs')
-  checkExpressions(mesh, scene)
+  checkExpressions(mesh, scene, animations)
+  if (process.argv.includes('--sample')) process.exit(0)
 }
 const { position, skinWeight, skinIndex } = mesh.geometry.attributes
 const rest = new Vector3(), posed = new Vector3()

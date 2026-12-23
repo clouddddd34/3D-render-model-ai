@@ -934,7 +934,7 @@ function App() {
             <PoseControls pose={pose} change={setPose}/>
             {stats.expressions && <>
               <h2>Expressions</h2>
-              <ExpressionControls pose={pose} change={setPose} focus={() => setFaceRequest(n => n+1)}/>
+              <ExpressionControls pose={pose} change={setPose} speech={stats.speech} focus={() => setFaceRequest(n => n+1)}/>
             </>}
             <p className="field-hint">Export keeps the rest pose and skin weights. Use the original for mesh edits.</p>
           </> : <>

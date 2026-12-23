@@ -438,3 +438,13 @@ strong { font-weight: 600; }
 .expression-controls span { text-transform: none; }
 .expression-controls .face-tools { margin-top: 4px; }
 .expression-controls button { flex: 1; }
+.expression-controls .face-tools label { display: flex; }
+.expression-controls input[type=checkbox] { width: auto; }
+.expression-controls button[aria-pressed=true] { background: var(--accent); color: white; }
+.expression-layout > .sculpt-options { max-height: clamp(310px, 100vh - 176px, 620px); overflow-y: auto; align-content: start; padding-right: 4px; }
+@media (max-height: 680px) and (min-width: 850px) {
+  .expression-layout { grid-template-columns: minmax(0, 1fr) 360px; }
+  .expression-layout .expression-controls { grid-template-columns: 1fr 1fr; font-size: 12px; gap: 4px 14px; }
+  .expression-layout .expression-controls > :is(.face-tools, small, button) { grid-column: 1 / -1; }
+
+}

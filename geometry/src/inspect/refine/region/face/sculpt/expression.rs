@@ -7,9 +7,26 @@ use std::f64::consts::TAU;
 
 const N: usize = 64;
 const HALF: usize = N / 2;
-const NAMES: [&str; 5] = ["blinkLeft", "blinkRight", "browRaise", "smile", "jawOpen"];
-type Motion = [V; 5];
-const STILL: Motion = [[0.; 3]; 5];
+mod articulation;
+const NAMES: [&str; 15] = [
+    "blinkLeft",
+    "blinkRight",
+    "browRaise",
+    "smile",
+    "jawOpen",
+    "leftLookLeft",
+    "leftLookRight",
+    "leftLookUp",
+    "leftLookDown",
+    "rightLookLeft",
+    "rightLookRight",
+    "rightLookUp",
+    "rightLookDown",
+    "lipRound",
+    "tongueUp",
+];
+type Motion = [V; NAMES.len()];
+const STILL: Motion = [[0.; 3]; NAMES.len()];
 const CUT: &str =
     "A feature crosses an obscured surface or a seam. Check guides and use two subdivision passes.";
 
@@ -21,6 +38,7 @@ struct Patch {
     slope: f64,
     scale: f64,
     samples: Vec<([XY; 3], Face)>,
+    splits: Vec<(u32, u32, u32, f64)>,
 }
 
 fn mix(a: f64, b: f64, t: f64) -> f64 {
@@ -41,6 +59,7 @@ impl Patch {
             slope: (b[1] - a[1]) / width,
             scale: width * f.spacing,
             samples: vec![],
+            splits: vec![],
         }
     }
     fn local(&self, f: &Features, p: [f32; 3]) -> XY {
@@ -125,6 +144,7 @@ impl Patch {
                         if dist(at(t)) < 0. { lo = t } else { hi = t }
                     }
                     let id = mesh.interpolate([a, b, b], [1. - lo, lo, 0.], [0.; 3]);
+                    self.splits.push((id, a, b, lo));
                     let [x, y] = norm(at(lo));
                     ring.push(((-y).atan2(x).rem_euclid(TAU), id));
                     id
@@ -396,7 +416,11 @@ impl Patch {
                         atlas.strip(self.index, HALF / 2, ROWS - 1)
                     };
 
-                    panel[j][i] = vertex(mesh, motion, p, uv, STILL);
+                    let mut delta = STILL;
+                    if eye && i > 0 && i < HALF && j > 0 && j < 8 {
+                        self.gaze(f, x, v, &mut delta);
+                    }
+                    panel[j][i] = vertex(mesh, motion, p, uv, delta);
                 }
             }
         }
@@ -472,7 +496,7 @@ fn neutral(src: &Analysis, mesh: &Surface, atlas: &Atlas) -> Check<Vec<u8>> {
         || qa.non_manifold != qb.non_manifold
         || qa.winding != qb.winding
         || qa.degenerate != qb.degenerate
-        || qa.components != qb.components
+        || qa.components + articulation::PARTS != qb.components
     {
         return Err("The new contours did not close cleanly. Check the guides.");
     }
@@ -561,6 +585,7 @@ fn export(
     f: &Features,
     pivot: V,
     panels: &[[usize; 2]],
+    speech: &[crate::face::Cue],
 ) -> Check<Vec<u8>> {
     let rig = Rig::fit(bytes)?.bind(bytes)?;
     let src = read(&rig)?;
@@ -602,16 +627,28 @@ fn export(
     }
     let mesh = &mut doc["meshes"][0];
     mesh["primitives"][0]["targets"] = json!(targets);
-    mesh["weights"] = json!([0., 0., 0., 0., 0.]);
+    mesh["weights"] = json!([0.; NAMES.len()].to_vec());
     mesh["extras"]["targetNames"] = json!(NAMES);
     mesh["extras"]["faceCenter"] = json!([pivot[0], pivot[1] - 0.35 * f.spacing, pivot[2]]);
     mesh["extras"]["eyeSpacing"] = json!(f.spacing);
     mesh["extras"]["facePanelTriangles"] = json!(panels);
+    articulation::animate(&mut doc, &mut bin, speech)?;
     cleanup::encode(doc, bin)
 }
 
 impl Guides {
     pub fn expression_rig(&self, bytes: &[u8], image: &[u8], r: Relief) -> Check<Vec<u8>> {
+        self.speaking_rig(bytes, image, r, &crate::face::example_speech())
+    }
+
+    pub fn speaking_rig(
+        &self,
+        bytes: &[u8],
+        image: &[u8],
+        r: Relief,
+        speech: &[crate::face::Cue],
+    ) -> Check<Vec<u8>> {
+        crate::face::validate_speech(speech)?;
         let Prepared {
             result,
             inside,
@@ -630,11 +667,13 @@ impl Guides {
         }
         let mut motion = vec![STILL; mesh.points.len()];
         let mut panels = Vec::new();
-        for (patch, ring) in patches {
-            let start = patch.build(&mut mesh, &f, &mut atlas, &mut motion, &ring)?;
+        for (patch, ring) in &patches {
+            let start = patch.build(&mut mesh, &f, &mut atlas, &mut motion, ring)?;
             panels.push([start, mesh.faces.len()]);
         }
-        let mouth = Patch::new(&f, 2);
+        let mouth = &patches[2].0;
+        let oral_start = mesh.points.len();
+        mouth.oral_parts(&f, &mut mesh, &mut motion, &mut atlas)?;
         for (i, &p) in mesh.points.iter().enumerate() {
             if !inside.get(i).copied().unwrap_or(true) {
                 continue;
@@ -654,6 +693,11 @@ impl Guides {
                 -0.078 * t * t * lift,
                 0.012 * t * t * lift,
             );
+            let round = smooth((0.69 - u.abs()) / 0.32) * smooth((0.39 - v.abs()) / 0.27);
+            motion[i][13] = mouth.down(&f, -0.135 * u * round, 0., 0.047 * round);
+            if i >= oral_start {
+                continue;
+            }
             let chin = smooth((v - 0.18) / 0.25)
                 * smooth((f.anchors[6][1] - y) / 0.18)
                 * smooth((1.22 - u.abs()) / 0.58);
@@ -662,9 +706,20 @@ impl Guides {
                 motion[i][4][j] += follow[j];
             }
         }
+        // A clipped triangle can be very narrow. Keep every new boundary
+        // point on its parent edge under all linear combinations of poses.
+        for (patch, _) in &patches {
+            for &(id, a, b, t) in &patch.splits {
+                motion[id as usize] = std::array::from_fn(|k| {
+                    std::array::from_fn(|j| {
+                        mix(motion[a as usize][k][j], motion[b as usize][k][j], t)
+                    })
+                });
+            }
+        }
         let motion = compact(&mut mesh, motion);
         let bytes = neutral(&src, &mesh, &atlas)?;
-        export(&bytes, &motion, &f, pivot, &panels)
+        export(&bytes, &motion, &f, pivot, &panels, speech)
     }
 }
 
@@ -729,7 +784,7 @@ mod tests {
         assert!(motion.iter().any(|m| len(m[0]) > 0.05));
         assert!(motion.iter().all(|m| m[1] == [0.; 3]));
         for &v in grid.faces[start..].iter().flatten() {
-            assert_eq!(motion[v as usize], STILL);
+            assert_eq!(motion[v as usize][0], [0.; 3]);
         }
     }
 

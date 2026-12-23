@@ -4,15 +4,24 @@ use std::{env, fs, io::Write};
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args_os().collect();
     if args.get(1).is_some_and(|a| a == "expression-rig") {
-        if !(6..=7).contains(&args.len()) {
-            return Err("Usage: skeuos expression-rig guides.json source.glb reference.png new.glb [relief.json]".into());
+        if !(6..=8).contains(&args.len()) {
+            return Err("Usage: skeuos expression-rig guides.json source.glb reference.png new.glb [relief.json] [speech.json]".into());
         }
         let guides: skeuos::face::Guides = serde_json::from_slice(&fs::read(&args[2])?)?;
         let settings = match args.get(6) {
             Some(path) => serde_json::from_slice(&fs::read(path)?)?,
             None => Default::default(),
         };
-        let result = guides.expression_rig(&fs::read(&args[3])?, &fs::read(&args[4])?, settings)?;
+        let speech = match args.get(7) {
+            Some(path) => serde_json::from_slice(&fs::read(path)?)?,
+            None => skeuos::face::example_speech(),
+        };
+        let result = guides.speaking_rig(
+            &fs::read(&args[3])?,
+            &fs::read(&args[4])?,
+            settings,
+            &speech,
+        )?;
         fs::File::create_new(&args[5])?.write_all(&result)?;
         println!(
             "Expression rig saved, checksum {}",
