@@ -6,6 +6,10 @@ This file is the source of project context for future sessions. Update it when a
 
 Skeuos is the CPU modeling engine and command-line tool. AI assistants can reason about goals, compare references and propose recipes through MCP. Creator3D Studio previews and saves the result. The assistant can be online. Studio does not require a specific provider or credentials.
 
+## Next milestone
+
+The [Phase 10 plan](ROADMAP.md#phase-10-plan) starts with MCP client compatibility checks for Codex, Gemini and Claude. The first character goal is an editable head built from front and side references. The local MCP test below verifies the transport and recipe replay. Provider testing and automatic head construction are still open.
+
 ## Skeuos transition
 
 - Removed the single-image reconstruction worker, model setup, generation controls and installer dependency. Preserve existing library entries and legacy grid and seed metadata for inspection.

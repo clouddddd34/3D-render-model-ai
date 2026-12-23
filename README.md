@@ -14,8 +14,10 @@
   <a href="geometry/PHASE9.md#phase-93h--cel-lighting-and-outlines">Cel lighting</a> ·
   <a href="geometry/PHASE9.md#phase-93i--editable-hair">Hair</a> ·
   <a href="geometry/PHASE7.md">Scripted modeling</a> ·
-  <a href="ROADMAP.md">Roadmap</a>
+  <a href="ROADMAP.md#phase-10-plan">Phase 10 roadmap</a>
 </p>
+
+**Next in [Phase 10](ROADMAP.md#phase-10-plan)** — give AI assistants the tools to build an editable head from front and side references, compare renders and return a recipe for review in Studio. [Try the current assistant workflow](geometry/ASSISTANTS.md).
 
 ## Character animation
 

@@ -2,6 +2,22 @@
 
 Skeuos provides modeling, inspection, rendering and validation tools for AI assistants and Studio. The assistant can run through a cloud provider. The recipe, preview and save decision stay under the creator’s control. References guide the design. One-click image reconstruction has been retired.
 
+## Phase 10 plan
+
+**First goal — build an editable stylized head from front and side references.** An assistant should be able to propose a shape, inspect its renders, revise the face and return a recipe that a creator can reopen in Studio.
+
+Today the [MCP tools](geometry/ASSISTANTS.md) can build procedural parts, review meshes and compare reference views. The [character tools](geometry/PHASE9.md) already support guided editing on compatible meshes. Connecting those workflows and building a head from scratch are planned work.
+
+| Milestone | What to build | How to verify it |
+| --- | --- | --- |
+| 10.1 · Assistant compatibility | Test the same MCP tools with Codex, Gemini and Claude clients. Document setup, shared inputs and unsupported operations for each. | Replay one saved recipe across clients and compare the GLB checksum. Record which clients can inspect renders. |
+| 10.2 · Head construction | Give assistants a reusable head with adjustable proportions and explicit landmarks. | Build a head from a recipe without importing a starting mesh. Check the front, profile and both three-quarter views. |
+| 10.3 · Facial editing | Expose guided head fitting, eyes, expressions and hair through preview tools. | Reopen the result in Studio and check blink closure, eye visibility and hair motion during a head turn. |
+| 10.4 · Visual refinement | Let an assistant compare renders against selected references and propose bounded revisions. | Retain the best valid recipe when a step worsens another view. Stop at the agreed limit and show the creator what changed. |
+| 10.5 · Character evaluation | Try unfamiliar designs and compare results with the existing character fixtures. | Publish multi-angle renders, failed attempts, manual corrections and replay checks before expanding to full characters. |
+
+The assistant may use a cloud service. The creator chooses which references and model views to share. Skeuos validates geometry locally, and Studio asks the creator to review and save each result. Changing the assistant should leave existing recipes usable.
+
 ## Achieved
 
 | Milestone | Delivered | Evidence |
@@ -58,14 +74,14 @@ The Ultra character generated at 257³ with seed 42 remains the unchanged local 
 
 [The facial detail study](geometry/FACIAL_DETAIL.md) led to seven-point alignment, a neutral sculpt and moving lids and lips. [Phase 9.3d](geometry/PHASE9.md#phase-93d--gaze-and-speech) adds gaze, teeth, tongue and timed speech. The exported GLB has 15 facial morph targets. [See the checks on Ultra, Ember and Tide](geometry/PHASE9.md#character-checks). Separate fingers, profile validation and more varied generated characters remain open.
 
-[Phase 9.3e](geometry/ANIME_FACE.md) adds a repeatable visual comparison and fixes the blink seam in newly exported rigs. [Phase 9.3f](geometry/ANIME_FACE.md#phase-93f--test-the-head-shape) tests paired fitting on Lumen. [Phase 9.3g](geometry/PHASE9.md#phase-93g--illustrated-eyes) adds optional illustrated eyes. [Phase 9.3h](geometry/ANIME_FACE.md#phase-93h--move-the-light) adds live Cel lighting and outlines. [Phase 9.3i](geometry/PHASE9.md#phase-93i--editable-hair) adds editable hair. Next, test expressive corrections (9.3j), followed by physics, VRM and a likeness review. The proposed order then returns to hands and fingers (9.4), full-body anatomy (9.5) and clothing (9.6).
+[Phase 9.3e](geometry/ANIME_FACE.md) adds a repeatable visual comparison and fixes the blink seam in newly exported rigs. [Phase 9.3f](geometry/ANIME_FACE.md#phase-93f--test-the-head-shape) tests paired fitting on Lumen. [Phase 9.3g](geometry/PHASE9.md#phase-93g--illustrated-eyes) adds optional illustrated eyes. [Phase 9.3h](geometry/ANIME_FACE.md#phase-93h--move-the-light) adds live Cel lighting and outlines. [Phase 9.3i](geometry/PHASE9.md#phase-93i--editable-hair) adds editable hair. Open character work includes expressive corrections (9.3j), physics, VRM, a likeness review, hands and fingers (9.4), full-body anatomy (9.5) and clothing (9.6).
 
 ## Longer-term direction
 
 | Phase | Goal | Acceptance test |
 | --- | --- | --- |
 | 9 · Characters and rigging | Explore anatomy reconstruction, joint placement and skinning. | Check face and hand geometry, deformation across poses, and GLB round trips. |
-| 10 · AI-assisted Studio | Improve assistant access to the same tools as Studio. | Reopen a reviewed recipe from a connected client. Verify the preview and preserve the original. |
+| 10 · AI-assisted modeling | [Build and refine an editable head](#phase-10-plan) with a connected assistant. | Reopen the reviewed recipe in Studio, reproduce its geometry and preserve the original. |
 
 ## Proposed next milestones
 
