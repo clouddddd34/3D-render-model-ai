@@ -1,0 +1,217 @@
+//! Opt-in stdio adapter. The host chooses one immutable input at launch.
+//! Tool arguments never name files, execute scripts or commit a Studio edit.
+use serde::Deserialize;
+use serde_json::{Value, json};
+use skeuos::{Part, RepairOptions, inspect_glb, repair_glb};
+use std::io::{self, BufRead, Read, Write};
+
+fn tools() -> Value {
+    let flags = json!({"readOnlyHint":true,"openWorldHint":false});
+    let mm = json!({"type":"number","minimum":0.02,"maximum":10000});
+    json!({"tools":[
+        {"name":"inspect_mesh","description":"Check the selected GLB. Counts alone cannot certify printability.",
+         "annotations":flags,"inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
+        {"name":"preview_repair","description":"Compare original and candidate mesh diagnostics in memory. No copy is saved. Openings may be intentional.",
+         "annotations":flags,"inputSchema":{"type":"object","additionalProperties":false,
+          "properties":{"fillHoles":{"type":"boolean"},"splitEdges":{"type":"boolean"}},"required":["fillHoles","splitEdges"]}},
+        {"name":"design_ring","description":"Build and verify a separate hollow cylindrical part in memory. Return its reusable Skeuos recipe in millimeters.",
+         "annotations":flags,"inputSchema":{"type":"object","additionalProperties":false,
+          "properties":{"outerDiameter":mm,"boreDiameter":mm,"height":mm},"required":["outerDiameter","boreDiameter","height"]}}
+    ]})
+}
+
+fn summary(bytes: &[u8]) -> Result<Value, &'static str> {
+    let mut report = inspect_glb(bytes)?;
+    if let Some(q) = report.quality.as_mut() {
+        q.defects = None;
+    }
+    Ok(json!(report))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Ring {
+    outer_diameter: f64,
+    bore_diameter: f64,
+    height: f64,
+}
+
+fn call(name: &str, args: Value, mesh: &[u8]) -> Result<Value, &'static str> {
+    match name {
+        "inspect_mesh" if args == json!({}) => summary(mesh),
+        "preview_repair" => {
+            if args.as_object().map(|v| v.len()) != Some(2) {
+                return Err("Expected only fillHoles and splitEdges.");
+            }
+            let opts: RepairOptions = serde_json::from_value(args)
+                .map_err(|_| "Expected boolean fillHoles and splitEdges.")?;
+            let candidate = repair_glb(mesh, opts)?;
+            Ok(json!({"before":summary(mesh)?,"after":summary(&candidate)?,"saved":false}))
+        }
+        "design_ring" => {
+            let r: Ring = serde_json::from_value(args)
+                .map_err(|_| "Supply exactly three dimensions in millimeters.")?;
+            if ![r.outer_diameter, r.bore_diameter, r.height]
+                .iter()
+                .all(|n| (0.02..=10000.).contains(n))
+            {
+                return Err("Dimensions must be between 0.02 and 10000 mm.");
+            }
+            let section = |height: f64| json!({"height":height,"inner_radius":r.bore_diameter/2.,"outer_radius":r.outer_diameter/2.});
+            let recipe = json!({"segments":96,"sections_mm":[section(0.),section(r.height)]});
+            let part: Part = serde_json::from_value(recipe.clone()).map_err(|_| "Invalid part.")?;
+            let result = part.build()?.glb();
+            Ok(json!({"recipe":recipe,"inspection":summary(&result)?,"saved":false}))
+        }
+        _ => Err("Unknown tool or invalid arguments."),
+    }
+}
+
+#[derive(Default)]
+enum Session {
+    #[default]
+    New,
+    Negotiated,
+    Ready,
+}
+
+fn error(id: &Value, code: i32, message: &str) -> Value {
+    json!({"jsonrpc":"2.0","id":id,"error":{"code":code,"message":message}})
+}
+
+impl Session {
+    fn respond(&mut self, request: Value, mesh: &[u8]) -> Option<Value> {
+        let id = &request["id"];
+        if request["jsonrpc"] != "2.0" || !request["method"].is_string() {
+            return Some(error(&Value::Null, -32600, "Invalid request"));
+        }
+        let method = request["method"].as_str()?;
+        if request.get("id").is_none() {
+            if method == "notifications/initialized" && matches!(self, Self::Negotiated) {
+                *self = Self::Ready;
+            }
+            return None;
+        }
+        if !id.is_string() && !id.is_i64() && !id.is_u64() {
+            return Some(error(&Value::Null, -32600, "Invalid request id"));
+        }
+        let params = &request["params"];
+        let result = match method {
+            "initialize" if matches!(self, Self::New) => {
+                let Some(version) = params["protocolVersion"].as_str() else {
+                    return Some(error(id, -32602, "Missing protocol version"));
+                };
+                let negotiated = match version {
+                    "2024-11-05" | "2025-03-26" | "2025-06-18" | "2025-11-25" => version,
+                    _ => "2025-11-25",
+                };
+                *self = Self::Negotiated;
+                json!({"protocolVersion":negotiated,"capabilities":{"tools":{}},"serverInfo":{"name":"skeuos","version":env!("CARGO_PKG_VERSION")}})
+            }
+            "ping" => json!({}),
+            _ if !matches!(self, Self::Ready) => {
+                return Some(error(id, -32002, "Initialize the session first"));
+            }
+            "tools/list" => tools(),
+            "tools/call" => {
+                let name = params["name"].as_str().unwrap_or_default();
+                if !matches!(name, "inspect_mesh" | "preview_repair" | "design_ring") {
+                    return Some(error(id, -32602, "Unknown tool"));
+                }
+                let args = params
+                    .get("arguments")
+                    .cloned()
+                    .unwrap_or_else(|| json!({}));
+                let (text, failed) = match call(name, args, mesh) {
+                    Ok(result) => (result.to_string(), false),
+                    Err(reason) => (reason.to_string(), true),
+                };
+                json!({"content":[{"type":"text","text":text}],"isError":failed})
+            }
+            _ => return Some(error(id, -32601, "Unknown method")),
+        };
+        Some(json!({"jsonrpc":"2.0","id":id,"result":result}))
+    }
+}
+
+pub fn serve(path: &std::ffi::OsStr) -> Result<(), Box<dyn std::error::Error>> {
+    let mut mesh = Vec::new();
+    const LIMIT: u64 = 64 * 1024 * 1024;
+    std::fs::File::open(path)?
+        .take(LIMIT + 1)
+        .read_to_end(&mut mesh)?;
+    if mesh.len() as u64 > LIMIT {
+        return Err("The selected GLB exceeds 64 MiB.".into());
+    }
+    summary(&mesh)?;
+    let mut session = Session::New;
+    let mut input = io::stdin().lock();
+    let mut output = io::stdout().lock();
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        if input.by_ref().take(65537).read_until(b'\n', &mut line)? == 0 {
+            break;
+        }
+        if line.len() > 65536 {
+            return Err("MCP message exceeds 64 KiB.".into());
+        }
+        let reply = match serde_json::from_slice(&line) {
+            Ok(req) => session.respond(req, &mesh),
+            Err(_) => Some(error(&Value::Null, -32700, "Parse error")),
+        };
+        if let Some(msg) = reply {
+            writeln!(output, "{msg}")?;
+            output.flush()?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn tool_arguments_cannot_choose_a_file_or_ignore_invalid_dimensions() {
+        let mut a = json!({"outerDiameter":40,"boreDiameter":10,"height":6});
+        let result = call("design_ring", a.clone(), &[]).unwrap();
+        assert_eq!(result["inspection"]["quality"]["boundaryEdges"], 0);
+        assert_eq!(result["recipe"]["sections_mm"][0]["outer_radius"], 20.);
+        a["boreDiameter"] = json!(41);
+        assert!(call("design_ring", a, &[]).is_err());
+        assert!(call("inspect_mesh", json!({"path":"other.glb"}), &[]).is_err());
+        assert!(
+            call(
+                "preview_repair",
+                json!({"fillHoles":true,"splitEdges":true,"path":"a"}),
+                &[]
+            )
+            .is_err()
+        );
+    }
+    #[test]
+    fn requires_handshake_and_ignores_notifications() {
+        let mut s = Session::New;
+        let list = json!({"jsonrpc":"2.0","id":4,"method":"tools/list"});
+        assert!(s.respond(list.clone(), &[]).unwrap().get("error").is_some());
+        let init = json!({"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocolVersion":"2025-06-18"}});
+        assert_eq!(
+            s.respond(init, &[]).unwrap()["result"]["protocolVersion"],
+            "2025-06-18"
+        );
+        assert!(
+            s.respond(
+                json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
+                &[]
+            )
+            .is_none()
+        );
+        assert_eq!(
+            s.respond(list, &[]).unwrap()["result"]["tools"]
+                .as_array()
+                .unwrap()
+                .len(),
+            3
+        );
+    }
+}

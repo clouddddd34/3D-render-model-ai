@@ -5,6 +5,10 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { addLighting, disposeModel, studioColors } from './scene';
 
 export type Shading = 'Material' | 'Clay';
+export type CameraAngle = 'front' | 'rear' | 'positiveX' | 'negativeX';
+const directions: Record<CameraAngle, [number, number, number]> = {
+  front: [0, 0, 1], rear: [0, 0, -1], positiveX: [1, 0, 0], negativeX: [-1, 0, 0],
+};
 export interface MeshStats { vertices: number; triangles: number }
 export interface Defects { open: number[][]; multiple: number[][]; winding: number[][]; truncated: boolean }
 interface DisplayOptions { shading: Shading; wireframe: boolean; defects?: Defects }
@@ -39,7 +43,8 @@ function drawAxes(canvas: HTMLCanvasElement, camera: T.Camera) {
   }
 }
 
-export function Viewport({ model, shading, wireframe, frameRequest, onStats, onError, defects, preserveView }: {
+export function Viewport({ model, shading, wireframe, frameRequest, onStats, onError, defects, preserveView, viewRequest }: {
+  viewRequest?: { angle: CameraAngle };
   defects?: Defects;
   preserveView?: boolean;
   model: ArrayBuffer | null;
@@ -52,7 +57,8 @@ export function Viewport({ model, shading, wireframe, frameRequest, onStats, onE
   const host = useRef<HTMLDivElement>(null);
   const axes = useRef<HTMLCanvasElement>(null);
   const orbit = useRef<{position: T.Vector3; target: T.Vector3} | null>(null);
-  const actions = useRef<{ style: (options: DisplayOptions) => void; frame: () => void } | null>(null);
+  const actions = useRef<{ style: (options: DisplayOptions) => void; frame: (angle?: CameraAngle) => void } | null>(null);
+  const initialAngle = useRef(viewRequest?.angle);
   const display = useRef<DisplayOptions>({ shading, wireframe });
   display.current = { shading, wireframe, defects };
 
@@ -135,9 +141,9 @@ export function Viewport({ model, shading, wireframe, frameRequest, onStats, onE
       needsRender = true;
     }
 
-    function frame() {
+    function frame(angle?: CameraAngle) {
       if (!bounds) return;
-      const direction = camera.position.clone().sub(controls.target).normalize();
+      const direction = angle ? new T.Vector3(...directions[angle]) : camera.position.clone().sub(controls.target).normalize();
       const vertical = T.MathUtils.degToRad(camera.fov / 2);
       const horizontal = Math.atan(Math.tan(vertical) * camera.aspect);
       const fit = bounds.radius / Math.sin(Math.min(vertical, horizontal));
@@ -184,7 +190,7 @@ export function Viewport({ model, shading, wireframe, frameRequest, onStats, onE
         camera.position.copy(orbit.current.position);
         controls.target.copy(orbit.current.target);
         controls.update();
-      } else frame();
+      } else frame(initialAngle.current);
       onStats(stats);
     }
 
@@ -244,6 +250,10 @@ export function Viewport({ model, shading, wireframe, frameRequest, onStats, onE
 
   useEffect(() => { actions.current?.style({ shading, wireframe, defects }); }, [shading, wireframe, defects]);
   useEffect(() => { actions.current?.frame(); }, [frameRequest]);
+  useEffect(() => {
+    initialAngle.current = viewRequest?.angle;
+    if (viewRequest) actions.current?.frame(viewRequest.angle);
+  }, [viewRequest]);
   return <>
     <div className="viewport-canvas" ref={host} aria-label="Interactive 3D viewport"/>
     <canvas className="axis-gizmo" ref={axes} width={128} height={128} role="img" aria-label="Viewport axes"/>

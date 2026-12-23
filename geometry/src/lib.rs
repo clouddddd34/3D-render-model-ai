@@ -1,9 +1,9 @@
 mod inspect;
 mod matte;
-pub use inspect::{RefineOptions, refine_glb};
+pub use inspect::{RefineOptions, ViewAngle, refine_glb, refine_with_view, refine_with_views};
 mod topology;
 pub use inspect::{
-    Defects, MeshReport, Quality, RepairOptions, inspect_glb, keep_largest, repair_glb,
+    Defects, Generation, MeshReport, Quality, RepairOptions, inspect_glb, keep_largest, repair_glb,
 };
 use serde::Deserialize;
 use serde_json::json;

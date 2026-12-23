@@ -1,5 +1,6 @@
 //! Rust adaptation of Tencent Hunyuan3D-2 Mini Turbo with staged, chunked inference.
 //! See NOTICE.txt and HUNYUAN-LICENSE.txt.
+use crate::sampling::{self, Quality};
 use crate::weights::{Checkpoint, Weights};
 use anyhow::Result;
 use tch::{Device, Kind, Tensor};
@@ -165,8 +166,8 @@ fn predict(w: &Weights, latent: &Tensor, context: &Tensor, t: f64) -> Tensor {
     )
 }
 
-fn diffuse(w: Weights, context: Tensor) -> Tensor {
-    tch::manual_seed(42);
+fn diffuse(w: Weights, context: Tensor, seed: u32) -> Tensor {
+    tch::manual_seed(i64::from(seed));
     let mut x = Tensor::randn([1, 3072, 64], (Kind::Half, Device::Cuda(0)));
     let sigma = |step: i32| match step {
         0 => 0.,
@@ -188,7 +189,7 @@ fn residual_mlp(w: &Weights, key: &str, x: Tensor, norm: &str) -> Tensor {
     x + w.linear(&hidden, &format!("{key}.mlp.c_proj"))
 }
 
-fn decode(w: Weights, latent: Tensor, side: usize) -> Result<Vec<f32>> {
+fn decode(w: Weights, latent: Tensor, quality: Quality) -> Result<Vec<f32>> {
     let mut x = w.linear(&latent, "post_kl");
     for i in 0..16 {
         let key = format!("transformer.resblocks.{i}");
@@ -220,20 +221,9 @@ fn decode(w: Weights, latent: Tensor, side: usize) -> Result<Vec<f32>> {
     let v = kv[1].transpose(1, 2);
     let frequencies =
         Tensor::from_slice(&[1f32, 2., 4., 8., 16., 32., 64., 128.]).to_device(x.device());
-    let mut field = Vec::with_capacity(side.pow(3));
-    let plane = side * side;
-    for z in 0..side {
-        if z % 16 == 0 {
-            println!("Evaluating surface slice {z}/{side}");
-        }
-        let mut coords = Vec::with_capacity(plane * 3);
-        for y in 0..side {
-            for x in 0..side {
-                coords.extend([x, y, z].map(|i| (i as f32 / (side - 1) as f32 - 0.5) * 2.02));
-            }
-        }
-        let xyz = Tensor::from_slice(&coords)
-            .view([1, plane as i64, 3])
+    sampling::sample(quality, |coords| {
+        let xyz = Tensor::from_slice(coords)
+            .view([1, -1, 3])
             .to_device(x.device());
         let angles = (xyz.unsqueeze(-1) * &frequencies).flatten(2, 3);
         let query = Tensor::cat(&[xyz, angles.sin(), angles.cos()], 2).to_kind(Kind::Half);
@@ -251,23 +241,23 @@ fn decode(w: Weights, latent: Tensor, side: usize) -> Result<Vec<f32>> {
             .linear(&norm, "geo_decoder.output_proj")
             .to_kind(Kind::Float)
             .view([-1]);
-        field.extend(Vec::<f32>::try_from(&logits.neg())?);
-    }
-    anyhow::ensure!(
-        field.iter().all(|x| x.is_finite()),
-        "Non-finite occupancy detected"
-    );
-    Ok(field)
+        Ok(Vec::<f32>::try_from(&logits.neg())?)
+    })
 }
 
-pub fn reconstruct(checkpoint: &mut Checkpoint, pixels: &[u8], side: usize) -> Result<Vec<f32>> {
+pub fn reconstruct(
+    checkpoint: &mut Checkpoint,
+    pixels: &[u8],
+    quality: Quality,
+    seed: u32,
+) -> Result<Vec<f32>> {
     let _guard = tch::no_grad_guard();
     println!("Encoding image");
     let context = encode(
         checkpoint.stage("conditioner.main_image_encoder.model.")?,
         pixels,
     );
-    let latent = diffuse(checkpoint.stage("model.")?, context);
+    let latent = diffuse(checkpoint.stage("model.")?, context, seed);
     println!("Decoding shape");
-    decode(checkpoint.stage("vae.")?, latent, side)
+    decode(checkpoint.stage("vae.")?, latent, quality)
 }

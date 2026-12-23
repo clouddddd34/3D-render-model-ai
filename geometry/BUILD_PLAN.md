@@ -79,4 +79,4 @@ Start with a typed form and deterministic commands. Later connect an offline lan
 
 Benchmark the three fixtures on the target laptop. Record cold start separately, then 30 warm previews per asset, median and p95 latency, peak process memory and output size. Initial target for updating only a base transform is p95 under 100 ms from input to visible frame. Measure before committing to a performance claim. Keep generation on its existing GPU queue and editing on CPU workers. Viewport rendering can still use the GPU.
 
-Defer full CAD exchange, print certification, an HTTP service, MCP and browser deployment until a desktop workflow needs them. The first release succeeds when a user can reliably edit and reopen a textured assembly.
+The [local MCP preview](ASSISTANTS.md) now covers read-only tools for one selected GLB. Defer full CAD exchange, print certification, an HTTP service and browser deployment until a desktop workflow needs them. The first release succeeds when a user can reliably edit and reopen a textured assembly.

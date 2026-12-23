@@ -279,3 +279,175 @@ fn smooth_closed_procedural_part_preserves_topology() {
         .is_err()
     );
 }
+
+// A closed box with a distinct face for each camera direction.
+fn box_glb() -> Vec<u8> {
+    let (mut doc, _) = fixture();
+    let mut bin = Vec::new();
+    for z in [-1f32, 1.] {
+        for (x, y) in [(-1., -1.), (1., -1.), (1., 1.), (-1., 1.)] {
+            for v in [x, y, z, 0., 0., 1., 0., 0.] {
+                bin.extend(v.to_le_bytes());
+            }
+        }
+    }
+    for [a, b, c, d] in [
+        [4u32, 5, 6, 7],
+        [1, 0, 3, 2],
+        [5, 1, 2, 6],
+        [0, 4, 7, 3],
+        [0, 1, 5, 4],
+        [7, 6, 2, 3],
+    ] {
+        for i in [a, b, c, a, c, d] {
+            bin.extend(i.to_le_bytes());
+        }
+    }
+    bin.extend(b"\x89PNG\r\n\x1a\n");
+    doc["buffers"][0]["byteLength"] = json!(bin.len());
+    doc["bufferViews"][0]["byteLength"] = json!(256);
+    doc["bufferViews"][1]["byteOffset"] = json!(256);
+    doc["bufferViews"][1]["byteLength"] = json!(144);
+    doc["bufferViews"][2]["byteOffset"] = json!(400);
+    for i in 0..3 {
+        doc["accessors"][i]["count"] = json!(8);
+    }
+    doc["accessors"][3]["count"] = json!(36);
+    encode(&doc, &bin)
+}
+
+fn pattern(left: [u8; 3], right: [u8; 3]) -> Vec<u8> {
+    let image = image::RgbaImage::from_fn(36, 36, |x, y| {
+        let [r, g, b] = if x < 18 { left } else { right };
+        let a = if (2..34).contains(&x) && (2..34).contains(&y) {
+            255
+        } else {
+            0
+        };
+        image::Rgba([r, g, b, a])
+    });
+    let mut png = std::io::Cursor::new(Vec::new());
+    image.write_to(&mut png, image::ImageFormat::Png).unwrap();
+    png.into_inner()
+}
+
+fn face_color(glb: &[u8], face: usize) -> [u8; 3] {
+    let end = 20 + u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
+    let doc: Value = serde_json::from_slice(&glb[20..end]).unwrap();
+    let bin = &glb[end + 8..];
+    let offset = |view: usize| doc["bufferViews"][view]["byteOffset"].as_u64().unwrap() as usize;
+    let image = image::load_from_memory(&bin[offset(2)..])
+        .unwrap()
+        .to_rgb8();
+    let word = |at: usize| bin[at..at + 4].try_into().unwrap();
+    let mut uv = [0f32; 2];
+    for k in 0..3 {
+        let id = u32::from_le_bytes(word(offset(1) + face * 12 + k * 4)) as usize;
+        for (axis, v) in uv.iter_mut().enumerate() {
+            *v += f32::from_le_bytes(word(id * 32 + 24 + axis * 4)) / 3.;
+        }
+    }
+    image
+        .get_pixel(
+            (uv[0] * image.width() as f32) as u32,
+            (uv[1] * image.height() as f32) as u32,
+        )
+        .0
+}
+
+#[test]
+fn extra_view_keeps_front_and_maps_asymmetric_left_and_right() {
+    use skeuos::{ViewAngle::*, refine_with_view};
+    let original = box_glb();
+    let red = [200, 25, 10];
+    let (blue, green) = ([10, 20, 230], [20, 200, 10]);
+    let front = pattern(red, red);
+    let extra = pattern(blue, green);
+    let opts = skeuos::RefineOptions {
+        texture: true,
+        surface: false,
+    };
+    let base = skeuos::refine_glb(&original, opts, Some(&front)).unwrap();
+    for (angle, face) in [(Rear, 2), (PositiveX, 4), (NegativeX, 6)] {
+        let result = refine_with_view(&base, opts, None, Some((angle, &extra))).unwrap();
+        let report = inspect_glb(&result).unwrap();
+        let q = report.quality.unwrap();
+        assert_eq!(q.additional_view, Some(angle));
+        assert_eq!(
+            (report.triangles, q.boundary_edges, q.non_manifold_edges),
+            (12, 0, 0)
+        );
+        assert_eq!(face_color(&result, 0), red);
+        assert_eq!(face_color(&result, face), green);
+        assert_eq!(face_color(&result, face + 1), blue);
+        assert!(refine_with_view(&result, opts, None, Some((angle, &extra))).is_err());
+        if angle == Rear {
+            let direct =
+                refine_with_view(&original, opts, Some(&front), Some((angle, &extra))).unwrap();
+            assert_eq!(result, direct);
+            let reset = skeuos::refine_glb(&result, opts, Some(&front)).unwrap();
+            assert_eq!(
+                inspect_glb(&reset)
+                    .unwrap()
+                    .quality
+                    .unwrap()
+                    .additional_view,
+                None
+            );
+        }
+    }
+}
+
+#[test]
+fn simultaneous_views_are_independent_of_input_order_and_keep_the_front() {
+    use skeuos::{ViewAngle::*, refine_with_views};
+    let input = box_glb();
+    let opts = skeuos::RefineOptions {
+        texture: true,
+        surface: false,
+    };
+    let (a, b, c, d) = ([175, 40, 20], [10, 190, 55], [15, 20, 170], [200, 180, 10]);
+    let front = pattern(a, a);
+    let back = pattern(b, b);
+    let pos = pattern(c, c);
+    let neg = pattern(d, d);
+    let views = [
+        (Rear, back.as_slice()),
+        (PositiveX, pos.as_slice()),
+        (NegativeX, neg.as_slice()),
+    ];
+    let run =
+        |views: &[(skeuos::ViewAngle, &[u8])]| refine_with_views(&input, opts, Some(&front), views);
+    let result = run(&views).unwrap();
+    assert_eq!(result, run(&[views[2], views[0], views[1]]).unwrap());
+    for (i, color) in [a, b, c, d].into_iter().enumerate() {
+        assert_eq!(face_color(&result, i * 2), color);
+    }
+    let q = inspect_glb(&result).unwrap().quality.unwrap();
+    assert_eq!(q.additional_views, [Rear, PositiveX, NegativeX]);
+    assert_eq!(
+        (q.boundary_edges, q.non_manifold_edges, q.components),
+        (0, 0, 1)
+    );
+    assert!(run(&[views[0], (Rear, &pos)]).is_err());
+    assert!(run(&[views[0], (PositiveX, &back)]).is_err());
+    assert!(refine_with_views(&result, opts, None, &views).is_err());
+}
+
+#[test]
+fn extra_view_rejects_missing_texture_duplicate_and_empty_inputs() {
+    use skeuos::{RefineOptions, ViewAngle::Rear, refine_with_view};
+    let original = box_glb();
+    let front = pattern([255, 0, 0], [255, 0, 0]);
+    let opts = RefineOptions {
+        texture: true,
+        surface: false,
+    };
+    assert!(refine_with_view(&original, opts, Some(&front), Some((Rear, &front))).is_err());
+    assert!(refine_with_view(&original, opts, Some(&front), Some((Rear, &[]))).is_err());
+    let surface = RefineOptions {
+        texture: false,
+        surface: true,
+    };
+    assert!(refine_with_view(&original, surface, None, Some((Rear, &front))).is_err());
+}

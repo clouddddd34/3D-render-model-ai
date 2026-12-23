@@ -1,0 +1,32 @@
+# Using Skeuos with AI assistants
+
+Skeuos offers an optional local Model Context Protocol (MCP) server over standard input and output. The host starts it with one GLB. The server takes an in-memory snapshot of that file and accepts structured tool calls. It has no network listener, API key, shell tool, library browser or save command. The standalone CLI and these tools work without the Tencent worker or an NVIDIA GPU.
+
+| Tool | Inputs | Result |
+| --- | --- | --- |
+| `inspect_mesh` | Empty object | Triangle count, topology and texture diagnostics for the selected GLB |
+| `preview_repair` | Boolean `fillHoles` and `splitEdges` | Before and after diagnostics from an in-memory repair, or the reason the candidate was rejected |
+| `design_ring` | Numeric `outerDiameter`, `boreDiameter` and `height` in mm | A validated standalone ring recipe and geometry report |
+
+## Try it with a local client
+
+Build the CLI from the project root with `cargo build --locked --manifest-path geometry/Cargo.toml`. Export a supported Studio model or use the collar from the [quick start](../README.md#try-skeuos-without-a-gpu). In an MCP client, configure a local stdio process with the following command and arguments, substituting absolute paths. Keep the path to the model in the host configuration. Restart the server to select another file.
+
+~~~json
+{
+  "command": "C:/Studio/geometry/target/debug/skeuos.exe",
+  "args": ["mcp", "C:/Models/selected.glb"]
+}
+~~~
+
+For the Windows development preview, the bundled `skeuos.exe` also works. The studio window does not need to be running. Follow the host's setup instructions for [Codex](https://developers.openai.com/codex/mcp), [Claude Code](https://code.claude.com/docs/en/mcp) or [Gemini CLI](https://geminicli.com/docs/tools/mcp-server/). This is an optional local connection. It does not add chat to the Studio window.
+
+A useful first prompt is “Inspect this mesh. If it has boundary edges, preview filling small holes and tell me what changed. Explain any remaining limits.” To try procedural modeling, ask for “a ring with a 50 mm outside diameter, 12 mm bore and 5 mm height.” To export the latter, save the returned `recipe` object as `ring.json` and run `skeuos ring.json ring.glb` with a new destination. The ring is a separate part.
+
+The server returns counts, diagnostic messages, camera names and part parameters. It omits vertex lists, image bytes, user file paths and the GLB itself. A cloud-backed client may send tool responses to its provider. Other tools enabled in that client have their own permissions. The snapshot is limited to 64 MiB and each protocol message to 64 KiB. Use supported, trusted GLBs. The repair tool retains the Studio layout restrictions.
+
+## Where AI fits
+
+- An assistant can propose operations and explain measured changes. Rust validates inputs, computes geometry and reports failures. A measured reduction in boundary edges can still close an intentional opening.
+- Image-to-3D generation is separate. Today Studio uses the local Hunyuan worker. A future backend should accept the same generation request, report progress and cancellation, and normalize its result to an editable mesh with explicit units, orientation, materials and texture coordinates. An assistant connection does not replace this backend.
+- The local protocol was exercised with the MCP TypeScript SDK client. No individual provider account, remote service or model was used for the test. The adapter follows [MCP tools](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) and [stdio transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports).

@@ -7,7 +7,9 @@ description = "Local image-to-3D inference and GLB export for Creator3D Studio"
 
 [dependencies]
 anyhow = "1"
-fast-surface-nets = "0.2"
+# This worker extracts one complete grid, with no neighboring chunk to
+# contribute faces on its positive boundary.
+fast-surface-nets = { version = "0.2", features = ["eval-max-plane"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

@@ -4,7 +4,7 @@ import { Channel, invoke } from '@tauri-apps/api/core';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { ArrowDownToLine, ChevronDown, Frame, Grid3X3, ImagePlus, X } from 'lucide-react';
-import { Viewport, type Defects, type MeshStats, type Shading } from './Viewport';
+import { Viewport, type CameraAngle, type Defects, type MeshStats, type Shading } from './Viewport';
 import { useThumbnail } from './thumbnails';
 import './style.css';
 
@@ -13,17 +13,23 @@ interface Asset {
   skeuos?: MeshReport;
 }
 interface MeshReport {
+  generation?: { grid: number; seed: number };
   triangles: number;
   degenerateTriangles: number;
   quality?: {
     components: number; boundaryEdges: number; nonManifoldEdges: number;
     windingConflicts: number; textureIssue: string | null; texturePresent: boolean;
     refinedTexture?: boolean;
+    additionalView?: ExtraAngle;
+    additionalViews?: ExtraAngle[];
     cleanupBlocked: string | null; removableTriangles: number;
     defects?: Defects | null;
   } | null;
 }
 interface Reference { path: string; name: string; url: string }
+type ExtraAngle = Exclude<CameraAngle, 'front'>;
+const viewNames = { front: 'Front', rear: 'Rear', positiveX: 'Side +X', negativeX: 'Side −X' };
+const extraAngles: ExtraAngle[] = ['rear', 'positiveX', 'negativeX'];
 interface MenuAction {
   label: string;
   run: () => void;
@@ -239,6 +245,7 @@ interface RefinementRequest {
   surface: boolean;
   texture: boolean;
   reference: string | null;
+  additional: { path: string; angle: ExtraAngle }[];
 }
 
 function RefinementPreview({ asset, original, request, cancel, onSaved }: {
@@ -252,14 +259,16 @@ function RefinementPreview({ asset, original, request, cancel, onSaved }: {
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [shading, setShading] = useState<Shading>(request.texture ? 'Material' : 'Clay');
+  const [view, setView] = useState<{ angle: CameraAngle } | undefined>(
+    request.additional.length ? { angle: request.additional[0].angle } : undefined);
   const [ticket] = useState(() => crypto.randomUUID());
   useEffect(() => {
     let active = true;
     const element = dialog.current!;
     element.showModal();
-    const { surface, texture, reference } = request;
+    const { surface, texture, reference, additional } = request;
     invoke('refinement_session', { ticket, active: true })
-      .then(() => active ? invoke<ArrayBuffer>('preview_refinement', { id: asset.id, ticket, options: { surface, texture }, reference }) : null)
+      .then(() => active ? invoke<ArrayBuffer>('preview_refinement', { id: asset.id, ticket, options: { surface, texture }, reference, additional }) : null)
       .then(bytes => { if (active) setCopy(bytes); })
       .catch(reason => { if (active) setError(String(reason)); });
     return () => {
@@ -280,6 +289,10 @@ function RefinementPreview({ asset, original, request, cancel, onSaved }: {
     onCancel={e => { e.preventDefault(); if (!saving) cancel(); }}>
     <div className="repair-controls">
       <h2 id="refine-title">Skeuos refinement</h2>
+      <select aria-label="Jump to view" value="" disabled={!stats} onChange={e => setView({ angle: e.target.value as CameraAngle })}>
+        <option value="" disabled>View angle</option>
+        {Object.entries(viewNames).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+      </select>
       <select value={shading} onChange={e => setShading(e.target.value as Shading)} aria-label="Preview material">
         <option>Material</option><option>Clay</option>
       </select>
@@ -288,13 +301,15 @@ function RefinementPreview({ asset, original, request, cancel, onSaved }: {
     </div>
     <div className="viewport-stage">
       <Viewport model={before ? original : copy} shading={shading} wireframe={false} preserveView
-        frameRequest={0} onStats={setStats} onError={setError}/>
+        viewRequest={view} frameRequest={0} onStats={setStats} onError={setError}/>
       {!stats && !error && <p className="viewport-message">{copy ? 'Opening model…' : 'Refining on CPU…'}</p>}
     </div>
     {error && <p role="alert">{error}</p>}
-    <p>{[request.surface && 'Surface smoothing', request.texture && (request.reference ? 'Reference projection' : 'Embedded texture refinement'),
+    <p>{[request.surface && 'Surface smoothing', request.texture && (request.reference ? 'Front reference' : 'Embedded texture'),
+      ...request.additional.map(view => viewNames[view.angle]),
       stats && number.format(stats.triangles) + ' triangles'].filter(Boolean).join(' · ')}</p>
-    <p className="field-hint">{request.texture ? 'Rotate to inspect the sides and back. Unseen colors are estimated. ' : ''}Saving keeps the original.</p>
+    <p className="field-hint">{request.additional.length ? 'Check the image alignment and seams from several angles. ' :
+      request.texture ? 'Rotate to inspect the sides and back. Unseen colors are estimated. ' : ''}Saving keeps the original.</p>
     <footer>
       <button onClick={cancel} disabled={saving}>Cancel</button>
       <button className="primary" disabled={saving || !!error || before || !copy || !stats} onClick={save}>
@@ -304,7 +319,37 @@ function RefinementPreview({ asset, original, request, cancel, onSaved }: {
   </dialog>;
 }
 
-function MeshChecks({ asset, busy, preview, repair, overlay, setOverlay, reference, refine }: {
+function ViewSlot({ angle, file, busy, choose, remove, fail }: {
+  angle: ExtraAngle; file?: string; busy: boolean; choose: () => Promise<void>; remove: () => void; fail: () => void;
+}) {
+  const [thumbnail, setThumbnail] = useState('');
+  const onFailure = useRef(fail);
+  onFailure.current = fail;
+  useEffect(() => {
+    setThumbnail('');
+    if (!file) return;
+    let active = true;
+    let url = '';
+    invoke<ArrayBuffer>('read_reference', { path: file }).then(bytes => {
+      if (!active) return;
+      url = URL.createObjectURL(new Blob([bytes]));
+      setThumbnail(url);
+    }).catch(() => { if (active) onFailure.current(); });
+    return () => { active = false; if (url) URL.revokeObjectURL(url); };
+  }, [file]);
+  const label = viewNames[angle];
+  const action = (file ? 'Replace ' : 'Add ') + label + ' image';
+  return <div className="view-slot">
+    <button disabled={busy} aria-label={action} title={file || action} onClick={choose}>
+      {thumbnail ? <img alt="" src={thumbnail} onError={fail}/> : <ImagePlus size={19}/>}
+      <span>{label}</span>
+    </button>
+    {file && <button className="clear-view" aria-label={'Remove ' + label + ' image'} onClick={remove}><X size={12}/></button>}
+  </div>;
+}
+
+function MeshChecks({ asset, busy, preview, repair, overlay, setOverlay, reference, refine, pickView }: {
+  pickView: () => Promise<string | null>;
   asset: Asset; busy: boolean; preview: (removed: number) => void; repair: (request: RepairRequest) => void;
   overlay?: Defects; setOverlay: (value?: Defects) => void;
   reference: Reference | null; refine: (request: RefinementRequest) => void;
@@ -312,6 +357,13 @@ function MeshChecks({ asset, busy, preview, repair, overlay, setOverlay, referen
   const [surface, setSurface] = useState(false);
   const [texture, setTexture] = useState(true);
   const [usePath, setUsePath] = useState<string | null>(null);
+  const [images, setImages] = useState<Partial<Record<ExtraAngle, string>>>({});
+  const [invalid, setInvalid] = useState<Partial<Record<ExtraAngle, string>>>({});
+  function setViewFile(angle: ExtraAngle, file?: string) {
+    setImages(prev => ({ ...prev, [angle]: file }));
+    setInvalid(prev => ({ ...prev, [angle]: undefined }));
+    if (file) setTexture(true);
+  }
   const [fill, setFill] = useState(true);
   const [split, setSplit] = useState(true);
   const [report, setReport] = useState(asset.skeuos);
@@ -328,7 +380,17 @@ function MeshChecks({ asset, busy, preview, repair, overlay, setOverlay, referen
   if (!report || !q) return <p className="field-hint">{error || 'Checking mesh…'}</p>;
   const options = { fillHoles: fill && q.boundaryEdges > 0, splitEdges: split && q.nonManifoldEdges > 0 };
   const path = reference && usePath === reference.path ? reference.path : null;
-  const canTexture = q.texturePresent && !q.textureIssue && (!q.refinedTexture || !!path);
+  const hasViews = !!(q.additionalView || q.additionalViews?.length);
+  const canAdd = !q.textureIssue && (!hasViews || !!path);
+  const views = canAdd ? extraAngles.flatMap(angle => {
+    const file = images[angle];
+    return file ? [{ angle, path: file }] : [];
+  }) : [];
+  const canTexture = q.texturePresent && !q.textureIssue && (!q.refinedTexture || !!path || views.length > 0);
+  const withTexture = texture && canTexture;
+  const files = views.map(v => v.path.toLowerCase());
+  const duplicate = new Set(files).size < files.length || (!!path && files.includes(path.toLowerCase()));
+  const viewError = duplicate ? 'Use a different image for each view.' : views.map(v => invalid[v.angle]).find(Boolean);
   return <>
     <section className="edit-reference">
       <h2>Skeuos refinement</h2>
@@ -338,11 +400,24 @@ function MeshChecks({ asset, busy, preview, repair, overlay, setOverlay, referen
           setUsePath(e.target.checked ? reference.path : null);
           if (e.target.checked) setTexture(true);
         }}/> Use loaded reference</label>}
-        <p className="field-hint">{path ? 'Use only the matching front view.' : q.refinedTexture ? 'Texture already refined. Load its original reference to rebuild.' : 'Uses the embedded colors. Load the original for more detail.'}</p>
+        <p className="field-hint">{path ? 'Front comes from the loaded image.' : hasViews ?
+          'Load the original front image to replace saved views.' : q.refinedTexture ?
+          'Keep the saved front or load the original image.' : 'Using the embedded front texture.'}</p>
+        {canAdd && <fieldset className="view-set">
+          <legend>Extra views · {views.length} / 3</legend>
+          <div className="view-slots">
+            {extraAngles.map(angle => <ViewSlot key={angle} angle={angle} file={images[angle]} busy={busy}
+              choose={async () => { const file = await pickView(); if (file) setViewFile(angle, file); }}
+              remove={() => setViewFile(angle)}
+              fail={() => setInvalid(prev => ({ ...prev, [angle]: 'Cannot open ' + viewNames[angle] + '. Replace the image.' }))}/>)}
+          </div>
+          <p className="field-hint">Match the pose. +X faces left, −X faces right.</p>
+          {viewError && <p role="alert">{viewError}</p>}
+        </fieldset>}
       </>}
       <label><input type="checkbox" checked={surface} onChange={e => setSurface(e.target.checked)}/> Smooth surface</label>
-      <button className="full-width export" disabled={busy || !(surface || (texture && canTexture))}
-        onClick={() => refine({ surface, texture: texture && canTexture, reference: texture && canTexture ? path : null })}>Preview refinement</button>
+      <button className="full-width export" disabled={busy || !(surface || withTexture) || !!(withTexture && viewError)}
+        onClick={() => refine({ surface, texture: withTexture, reference: withTexture ? path : null, additional: withTexture ? views : [] })}>Preview refinement</button>
     </section>
     <section className="edit-reference">
     <h2>Skeuos mesh checks</h2>
@@ -399,6 +474,9 @@ function App() {
   const [repair, setRepair] = useState<RepairRequest | null>(null);
   const [refinement, setRefinement] = useState<RefinementRequest | null>(null);
   const [refineTexture, setRefineTexture] = useState(true);
+  const [quality, setQuality] = useState('high');
+  const [seed, setSeed] = useState('42');
+  const seedValid = /^\d+$/.test(seed) && Number(seed) <= 4294967295;
   const [notice, setNotice] = useState('');
   const [preferExport, setPreferExport] = useState(true);
   const locked = useRef(false);
@@ -488,16 +566,20 @@ function App() {
     return () => { disposed = true; unsubscribe?.(); };
   }, [importImage]);
 
-  const choose = useCallback(async () => {
-    if (locked.current || loadingInput.current || dialogOpen.current) return;
+  const pickImage = useCallback(async () => {
+    if (locked.current || loadingInput.current || dialogOpen.current) return null;
     dialogOpen.current = true;
     try {
-      const path = await open({ multiple: false, filters: [{ name: 'Reference images', extensions }] });
-      if (path) await importImage(path);
+      return await open({ multiple: false, filters: [{ name: 'Reference images', extensions }] });
     } catch (error) {
       setIssue({ title: 'Could not open the file picker', help: 'Try dropping an image into the reference panel.', detail: String(error) });
+      return null;
     } finally { dialogOpen.current = false; }
-  }, [importImage]);
+  }, []);
+  const choose = useCallback(async () => {
+    const path = await pickImage();
+    if (path) await importImage(path);
+  }, [importImage, pickImage]);
 
   const select = useCallback((asset: Asset) => {
     if (asset.id === selected?.id) return;
@@ -551,7 +633,7 @@ function App() {
   }
 
   const generate = useCallback(async () => {
-    if (!generationReference || locked.current || loadingInput.current || dialogOpen.current) return;
+    if (!generationReference || !seedValid || locked.current || loadingInput.current || dialogOpen.current) return;
     locked.current = true;
     setIssue(null);
     setNotice('');
@@ -562,7 +644,7 @@ function App() {
     const progress = new Channel<{ label: string }>();
     progress.onmessage = update => { if (locked.current) setStage(update.label); };
     try {
-      const asset = await invoke<Asset>('generate', { source: generationReference.path, progress, refineTexture });
+      const asset = await invoke<Asset>('generate', { source: generationReference.path, progress, refineTexture, quality, seed: Number(seed) });
       setHistory(list => [asset, ...list.filter(item => item.id !== asset.id)]);
       setShading('Material');
       setWireframe(false);
@@ -576,7 +658,7 @@ function App() {
       locked.current = false;
       setStage('');
     }
-  }, [generationReference, select, refineTexture]);
+  }, [generationReference, select, refineTexture, quality, seed, seedValid]);
 
   const exportGlb = useCallback(async () => {
     if (!selected || dialogOpen.current) return;
@@ -641,7 +723,7 @@ function App() {
 
   const busy = Boolean(stage);
   const inputLocked = busy || importing;
-  const canGenerate = Boolean(reference) && !inputLocked;
+  const canGenerate = Boolean(reference) && seedValid && !inputLocked;
   const canExport = Boolean(selected) && !exporting;
   const model = loaded?.id === selected?.id ? loaded?.bytes ?? null : null;
   const viewportMessage = viewError || (selected ? (stats ? '' : 'Opening model…') : 'Generate or select a model to inspect it here.');
@@ -703,6 +785,21 @@ function App() {
             <small>PNG, JPEG, WebP</small>
           </button>}
           <p className="model-engine">Hunyuan3D Mini Turbo, runs on your GPU</p>
+          <div className="generation-settings">
+            <label>Mesh quality
+              <select value={quality} disabled={inputLocked} onChange={e => setQuality(e.target.value)}>
+                <option value="standard">Standard · 97³</option>
+                <option value="high">High · 193³</option>
+                <option value="ultra">Ultra · 257³</option>
+              </select>
+            </label>
+            <label title="Keep the same seed to compare quality settings">Seed
+              <input type="text" inputMode="numeric" value={seed} disabled={inputLocked}
+                aria-invalid={!seedValid} onChange={e => setSeed(e.target.value)}/>
+            </label>
+          </div>
+          {!seedValid && <p role="alert" className="seed-error">Enter a seed from 0 to 4294967295.</p>}
+          {quality === 'ultra' && <p className="quality-hint">Slower. Check fine details for stray pieces.</p>}
           <label className="refine-generation"><input type="checkbox" checked={refineTexture} disabled={busy}
             onChange={e => setRefineTexture(e.target.checked)}/> Refine texture after generation</label>
           <button type="button" className={'full-width' + (modelPreferred ? '' : ' primary')}
@@ -759,6 +856,9 @@ function App() {
           {selected ? <dl className="model-info">
             <div><dt>Name</dt><dd title={selected.name}>{selected.name}</dd></div>
             <div><dt>File size</dt><dd title={number.format(selected.bytes) + ' bytes'}>{filesize(selected.bytes)}</dd></div>
+            {selected.skeuos?.generation && <div><dt>Source</dt>
+              <dd>{selected.skeuos.generation.grid}³ · Seed {selected.skeuos.generation.seed}</dd>
+            </div>}
             {stats && <>
               <div><dt>Triangles</dt><dd>{number.format(stats.triangles)}</dd></div>
               <div><dt>Vertices</dt><dd>{number.format(stats.vertices)}</dd></div>
@@ -767,7 +867,7 @@ function App() {
           <button type="button" className={'full-width export' + (modelPreferred ? ' primary' : '')}
             disabled={!canExport} onClick={exportGlb}><ArrowDownToLine size={15} aria-hidden="true"/> Export GLB</button>
           {selected && stats && <MeshChecks key={selected.id} asset={selected} busy={cleaning || busy} preview={setPreviewRemoval}
-            overlay={overlay} setOverlay={setOverlay} repair={setRepair} reference={generationReference} refine={setRefinement}/>}
+            overlay={overlay} setOverlay={setOverlay} repair={setRepair} reference={generationReference} refine={setRefinement} pickView={pickImage}/>}
           {selected && model && refinement && <RefinementPreview asset={selected} original={model} request={refinement}
             cancel={() => setRefinement(null)} onSaved={asset => {
               setHistory(list => [asset, ...list]);

@@ -115,9 +115,91 @@ fn smooth_field(mut field: Vec<f32>, side: usize) -> Vec<f32> {
     field
 }
 
-pub fn glb(field: Vec<f32>, side: usize, image: &RgbaImage) -> Result<Vec<u8>> {
+// An alternating sign pattern around a grid square would generate four
+// faces sharing one edge. Prefer a small change close to the zero set,
+// and only flip a sample when its incident ambiguity count decreases.
+fn resolve_pinches(field: &mut [f32], n: usize) -> usize {
+    let axes = [(1, n), (1, n * n), (n, n * n)];
+    let alternating = |a: f32, b: f32, c: f32, d: f32| {
+        (a < 0.) == (d < 0.) && (b < 0.) == (c < 0.) && (a < 0.) != (b < 0.)
+    };
+    let flip = |v: f32| if v == 0. { -1e-5 } else { -v };
+    let mut changed = 0;
+    // The bounding shell is uniformly outside. Only inner squares can alternate.
+    for z in 1..n - 1 {
+        for y in 1..n - 1 {
+            let start = (z * n + y) * n;
+            for i in start + 1..start + n - 1 {
+                for (a, b) in axes {
+                    if !alternating(field[i], field[i + a], field[i + b], field[i + a + b]) {
+                        continue;
+                    }
+                    let mut best = None;
+                    for k in [i, i + a, i + b, i + a + b] {
+                        let mut gain = 0;
+                        for (u, v) in axes {
+                            for x in [k - u, k + u] {
+                                for y in [k - v, k + v] {
+                                    let diagonal = field[x + y - k];
+                                    gain += i32::from(alternating(
+                                        field[k], field[x], field[y], diagonal,
+                                    ));
+                                    gain -= i32::from(alternating(
+                                        flip(field[k]),
+                                        field[x],
+                                        field[y],
+                                        diagonal,
+                                    ));
+                                }
+                            }
+                        }
+                        let cost = field[k].abs();
+                        if gain > 0 && best.is_none_or(|(_, old)| cost < old) {
+                            best = Some((k, cost));
+                        }
+                    }
+                    if let Some((k, _)) = best {
+                        field[k] = flip(field[k]);
+                        changed += 1;
+                    }
+                }
+            }
+        }
+    }
+    changed
+}
+
+// One occupied sample with no occupied face neighbor produces a detached
+// 12-triangle speck. Retain every supported feature, even a two-sample part.
+fn suppress_specks(field: &mut [f32], n: usize) -> usize {
+    let mut count = 0;
+    for z in 1..n - 1 {
+        for y in 1..n - 1 {
+            let start = (z * n + y) * n;
+            for i in start + 1..start + n - 1 {
+                if field[i] < 0.
+                    && [1, n, n * n]
+                        .iter()
+                        .all(|&s| field[i - s] >= 0. && field[i + s] >= 0.)
+                {
+                    field[i] = -field[i];
+                    count += 1;
+                }
+            }
+        }
+    }
+    count
+}
+
+pub fn glb(field: Vec<f32>, side: usize, image: &RgbaImage, seed: u32) -> Result<Vec<u8>> {
     let mut mesh = SurfaceNetsBuffer::default();
-    let field = smooth_field(field, side);
+    let mut field = smooth_field(field, side);
+    let corrections = resolve_pinches(&mut field, side);
+    println!("Resolved {corrections} ambiguous grid samples");
+    if side > 97 {
+        let count = suppress_specks(&mut field, side);
+        println!("Filtered {count} isolated samples");
+    }
     let grid = RuntimeShape::<u32, 3>::new([side as u32; 3]);
     surface_nets(&field, &grid, [0; 3], [side as u32 - 1; 3], &mut mesh);
     ensure!(!mesh.indices.is_empty(), "Model returned an empty surface");
@@ -171,7 +253,7 @@ pub fn glb(field: Vec<f32>, side: usize, image: &RgbaImage) -> Result<Vec<u8>> {
         mesh.indices.len() / 3
     );
     let doc = json!({
-        "asset":{"version":"2.0","generator":"Creator3D"},
+        "asset":{"version":"2.0","generator":"Creator3D","extras":{"creator3d":{"grid":side,"seed":seed}}},
         "scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],
         "meshes":[{"primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2},"indices":3,"material":0}]}],
         "materials":[{"pbrMetallicRoughness":{"baseColorTexture":{"index":0},"metallicFactor":0.0,"roughnessFactor":0.8}}],
@@ -204,6 +286,38 @@ pub fn glb(field: Vec<f32>, side: usize, image: &RgbaImage) -> Result<Vec<u8>> {
     file.extend(b"BIN\0");
     file.extend(data);
     Ok(file)
+}
+
+#[test]
+fn pinch_resolution_changes_the_weaker_diagonal_sample_only() {
+    let mut grid = vec![1.; 125];
+    let i = 62;
+    grid[i] = -0.1;
+    grid[i + 6] = -1.;
+    assert_eq!(resolve_pinches(&mut grid, 5), 1);
+    assert_eq!(grid[i], 0.1);
+    assert_eq!(grid[i + 6], -1.);
+    assert_eq!(resolve_pinches(&mut grid, 5), 0);
+}
+
+#[test]
+fn specks_do_not_include_thin_connected_parts() {
+    let mut grid = vec![1.; 125];
+    for i in [31, 62, 63] {
+        grid[i] = -1.;
+    }
+    assert_eq!(suppress_specks(&mut grid, 5), 1);
+    assert!(grid[31] > 0. && grid[62] < 0. && grid[63] < 0.);
+}
+
+#[test]
+fn positive_grid_boundary_has_all_six_quads() {
+    let mut field = vec![1.; 125];
+    field[3 + 3 * 5 + 3 * 25] = -1.;
+    let grid = RuntimeShape::<u32, 3>::new([5; 3]);
+    let mut mesh = SurfaceNetsBuffer::default();
+    surface_nets(&field, &grid, [0; 3], [4; 3], &mut mesh);
+    assert_eq!(mesh.indices.len(), 36);
 }
 
 #[test]

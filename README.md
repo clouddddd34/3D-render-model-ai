@@ -2,9 +2,9 @@
 
 Creator3D Studio turns a reference image into a textured 3D model on a Windows PC. **Skeuos** is the Rust engine that checks the mesh, previews repairs, and refines its surface and texture. After setup, the generation workflow runs locally without Python or a paid inference API.
 
-**Current milestone · Skeuos Phase 3 — Visual refinement**
+**Current milestone · Phase 5 — Adaptive mesh generation**
 
-[Roadmap](ROADMAP.md) · [Phase 3 results](geometry/PHASE3.md) · [Skeuos CLI](geometry/README.md) · [Project history](PROJECT_STATUS.md)
+[Roadmap](ROADMAP.md) · [Quality benchmarks](geometry/PHASE5.md) · [Four-view results](geometry/PHASE4.md) · [AI tools](geometry/ASSISTANTS.md) · [Skeuos CLI](geometry/README.md) · [Project history](PROJECT_STATUS.md)
 
 ## Goal
 
@@ -18,7 +18,24 @@ Give creators a way to keep working on a generated model without starting over. 
 | Inspect | Orbit and zoom in material, clay, or wireframe view. See connected parts, open edges, non-manifold edges, winding conflicts, and zero-area faces. |
 | Repair | Highlight problem edges. Preview removing detached parts, filling eligible small holes, or separating pinched surfaces. |
 | Refine | Rebuild the texture from a matching reference or eligible embedded image. Smooth eligible regions independently and compare before and after. |
+| Add a view | Project matching rear and side images onto an existing model and check alignment from fixed camera angles. |
 | Keep and export | Save a revised copy to the local library and export a GLB. The original remains available. |
+
+### Choose mesh quality
+
+Start with **High** in Studio. Keep the seed at **42** to compare the same input at different resolutions. **Standard** samples a 97³ grid. **High** and **Ultra** concentrate extra samples near the surface, targeting 193³ and 257³ respectively. The grid and seed appear in **Model information** for new generations. Existing library assets stay unchanged.
+
+On the test character, High separated the thumb from the rest of the hand and improved the hairline, collar and clothing folds. Ultra added finer geometry and a few small detached pieces. Check **Clay** shading and **Skeuos mesh checks** before exporting. See the [generation benchmarks](geometry/PHASE5.md) for the CLI options, timings and limitations.
+
+### Try four-view texturing
+
+Select a textured model in the library. Under **Model information → Skeuos refinement**, use **Rear**, **Side +X** and **Side −X** to load up to three matching images. The front comes from the embedded texture or the loaded front reference. Choose **Preview refinement**, compare **Before** and **After** from several angles, then choose **Save refined copy** or **Cancel**.
+
+Generation still starts with one image. Extra images supply colors to an existing mesh. Leave smoothing off to preserve its shape. See the [test results and limits](geometry/PHASE4.md).
+
+### Use Skeuos from an AI assistant
+
+The optional [local MCP tools](geometry/ASSISTANTS.md) let an assistant inspect a selected GLB, simulate repairs and design a dimensioned ring. They work independently of the generation model. No AI provider is configured by default.
 
 ### What changed in Phase 3
 
@@ -54,7 +71,7 @@ Setup downloads the pinned Mini Turbo weights and LibTorch to `%LOCALAPPDATA%\Cr
 
 ## Measured results
 
-On one RTX 4050 Laptop GPU with 6 GB VRAM, a fresh character run took 20.97 seconds wall time and peaked at 2,885 MiB of sampled device memory. A separate CPU texture pass took 2.44 seconds. Results depend on the input and system.
+On an RTX 4050 Laptop GPU with 6 GB VRAM, one Phase 5 High character run generated 76,236 triangles in 13.70 seconds with 2,885 MiB of peak sampled device memory. This covers the worker through GLB export. The optional CPU texture pass runs afterward. The [quality comparison](geometry/PHASE5.md) includes Standard, Ultra and a fully sampled 193³ control. Results depend on the input and system.
 
 On a separate repair fixture, Skeuos reduced 12 open edges and three non-manifold edges to zero. Phase 3 kept the repaired mesh at 17,390 triangles and one connected part. The [test notes](geometry/PHASE3.md) distinguish the two runs and document remaining artifacts.
 

@@ -2,6 +2,20 @@
 
 Skeuos is the shared Rust geometry engine in Creator3D Studio. The crate and executable are named `skeuos`. The source stays in `geometry/`.
 
+## Phase 4.1 four-view texturing
+
+From this directory, supply up to three additional angles after the optional front image. Substitute your own files. Use `texture` for unchanged geometry or `refine` to include smoothing.
+
+~~~sh
+cargo run --locked -- texture model.glb combined.glb front.png --rear back.png --positive-x facing-left.png --negative-x facing-right.png
+cargo run --locked -- texture phase3.glb new-profile.glb --positive-x facing-left.png
+cargo run --locked -- texture phase3.glb other-profile.glb --negative-x facing-right.png
+~~~
+
+The original Phase 3 atlas can supply the base texture without a new front image. To replace or add to an already saved multi-view result, supply the original front image as well. [Phase 4.1 verification](PHASE4.md) explains camera directions, supported inputs, and limitations.
+
+For optional stdio access from a compatible AI client, see the [assistant guide](ASSISTANTS.md).
+
 ## Phase 3 visual refinement
 
 See [Phase 3 research and verification](PHASE3.md). The examples below use local sample paths. Substitute your own Studio exports and matching source images. For a self-contained example, see [the collar quick start](../README.md#try-skeuos-without-a-gpu). In the CLI, `texture` preserves triangle positions and rebuilds the atlas. `refine` additionally applies constrained smoothing. Both accept an optional matching source image after the new output path. Without one, only the front half of an original 1024 × 512 Studio atlas can be used.

@@ -6,8 +6,14 @@ mod cleanup;
 mod refine;
 mod repair;
 pub use cleanup::keep_largest;
-pub use refine::{RefineOptions, refine_glb};
+pub use refine::{RefineOptions, ViewAngle, refine_glb, refine_with_view, refine_with_views};
 pub use repair::{RepairOptions, repair_glb};
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Generation {
+    pub grid: u32,
+    pub seed: u32,
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -15,6 +21,8 @@ pub struct MeshReport {
     pub vertices: usize,
     pub triangles: usize,
     pub degenerate_triangles: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generation: Option<Generation>,
     // Assets saved before the topology pass can still be opened.
     #[serde(default)]
     pub quality: Option<Quality>,
@@ -33,6 +41,10 @@ pub struct Quality {
     pub texture_present: bool,
     #[serde(default)]
     pub refined_texture: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub additional_view: Option<ViewAngle>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub additional_views: Vec<ViewAngle>,
     pub cleanup_blocked: Option<String>,
     pub removable_triangles: usize,
 }
@@ -223,10 +235,14 @@ fn read(bytes: &[u8]) -> Check<Analysis<'_>> {
         texture_issue: texture.err().map(String::from),
         texture_present: texture.unwrap_or(false),
         refined_texture: doc["asset"]["extras"]["skeuosTexture"] == true,
+        additional_views: serde_json::from_value(doc["asset"]["extras"]["skeuosViews"].clone())
+            .unwrap_or_default(),
+        additional_view: serde_json::from_value(doc["asset"]["extras"]["skeuosView"].clone()).ok(),
         cleanup_blocked: blocked.map(String::from),
         removable_triangles: topology.removed,
     };
     let report = MeshReport {
+        generation: serde_json::from_value(doc["asset"]["extras"]["creator3d"].clone()).ok(),
         vertices: pos.count,
         triangles: idx.count / 3,
         degenerate_triangles: topology.degenerate,

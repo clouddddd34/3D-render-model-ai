@@ -1,6 +1,7 @@
 mod editor;
 mod export;
 mod model;
+mod sampling;
 mod weights;
 use anyhow::{Context, Result, ensure};
 use image::{Rgb, RgbImage, RgbaImage, imageops};
@@ -72,6 +73,63 @@ fn model_input(image: &RgbaImage) -> RgbImage {
     input
 }
 
+fn settings(args: &[std::ffi::OsString]) -> Result<(sampling::Quality, u32)> {
+    let mut quality = None;
+    let mut seed = None;
+    for pair in args.chunks(2) {
+        ensure!(
+            pair.len() == 2,
+            "Expected a value for each generation option"
+        );
+        let value = pair[1].to_str().context("Invalid generation option")?;
+        match pair[0].to_str() {
+            Some("--quality") if quality.is_none() => {
+                quality = Some(sampling::Quality::parse(value)?)
+            }
+            Some("--seed") if seed.is_none() => {
+                seed = Some(
+                    value
+                        .parse::<u32>()
+                        .context("Seed must be an unsigned 32-bit integer")?,
+                )
+            }
+            _ => anyhow::bail!("Unknown or repeated generation option. Use --quality and --seed."),
+        }
+    }
+    Ok((quality.unwrap_or_default(), seed.unwrap_or(42)))
+}
+
+#[test]
+fn options_are_bounded_and_old_commands_keep_their_defaults() {
+    use sampling::Quality;
+    let parse = |args: &[&str]| {
+        settings(
+            &args
+                .iter()
+                .map(std::ffi::OsString::from)
+                .collect::<Vec<_>>(),
+        )
+    };
+    assert_eq!(parse(&[]).unwrap(), (Quality::Standard, 42));
+    assert_eq!(
+        parse(&["--seed", "0", "--quality", "high"]).unwrap(),
+        (Quality::High, 0)
+    );
+    assert_eq!(
+        parse(&["--quality", "ultra", "--seed", "4294967295"]).unwrap(),
+        (Quality::Ultra, u32::MAX)
+    );
+    for invalid in [
+        &["--quality", "1024"][..],
+        &["--seed", "-1"],
+        &["--seed", "4294967296"],
+        &["--seed"],
+        &["--quality", "high", "--quality", "ultra"],
+    ] {
+        assert!(parse(invalid).is_err());
+    }
+}
+
 fn main() -> Result<()> {
     let start = Instant::now();
     let args: Vec<_> = std::env::args_os().skip(1).collect();
@@ -92,9 +150,10 @@ fn main() -> Result<()> {
         );
     }
     ensure!(
-        args.len() == 2 || (args.len() == 1 && args[0] == "--smoke"),
-        "Usage: creator3d <input.png> <output.glb> or --smoke"
+        args.len() >= 2 || (args.len() == 1 && args[0] == "--smoke"),
+        "Usage: creator3d <input.png> <output.glb> [--quality standard|high|ultra] [--seed 42] or --smoke"
     );
+    let (quality, seed) = settings(args.get(2..).unwrap_or_default())?;
     ensure!(
         Cuda::is_available(),
         "CUDA is unavailable. Check the driver and LibTorch build"
@@ -124,10 +183,10 @@ fn main() -> Result<()> {
     let file =
         std::env::var_os("CREATOR3D_WEIGHTS").context("Set CREATOR3D_WEIGHTS via run.ps1")?;
     let mut checkpoint = weights::Checkpoint::open(Path::new(&file))?;
-    const SIDE: usize = 97;
-    let field = model::reconstruct(&mut checkpoint, model_input(&image).as_raw(), SIDE)?;
+    println!("Generation grid {} with seed {seed}", quality.side());
+    let field = model::reconstruct(&mut checkpoint, model_input(&image).as_raw(), quality, seed)?;
     println!("Extracting mesh and projecting texture");
-    let glb = export::glb(field, SIDE, &image)?;
+    let glb = export::glb(field, quality.side(), &image, seed)?;
     let parent = output
         .parent()
         .filter(|p| !p.as_os_str().is_empty())

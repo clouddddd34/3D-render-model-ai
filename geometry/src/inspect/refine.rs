@@ -4,6 +4,14 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 mod texture;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ViewAngle {
+    Rear,
+    PositiveX,
+    NegativeX,
+}
+
 #[derive(Clone, Copy, Serialize, Deserialize)]
 pub struct RefineOptions {
     pub surface: bool,
@@ -120,6 +128,38 @@ pub fn refine_glb(
     options: RefineOptions,
     reference: Option<&[u8]>,
 ) -> Check<Vec<u8>> {
+    refine_with_view(bytes, options, reference, None)
+}
+
+pub fn refine_with_view(
+    bytes: &[u8],
+    options: RefineOptions,
+    reference: Option<&[u8]>,
+    additional: Option<(ViewAngle, &[u8])>,
+) -> Check<Vec<u8>> {
+    refine_with_views(bytes, options, reference, additional.as_slice())
+}
+
+pub fn refine_with_views(
+    bytes: &[u8],
+    options: RefineOptions,
+    reference: Option<&[u8]>,
+    additional: &[(ViewAngle, &[u8])],
+) -> Check<Vec<u8>> {
+    if !additional.is_empty() && !options.texture {
+        return Err("Enable texture refinement to add a view.");
+    }
+    if additional.len() > 3 {
+        return Err("Supply at most one image per camera angle.");
+    }
+    let mut views = additional.to_vec();
+    views.sort_by_key(|v| v.0);
+    for (i, &(angle, extra)) in views.iter().enumerate() {
+        if reference == Some(extra) || views[..i].iter().any(|&(a, b)| a == angle || b == extra) {
+            return Err("Choose a different image for each camera angle.");
+        }
+    }
+    let additional = views;
     if !options.surface && !options.texture {
         return Err("Choose a refinement.");
     }
@@ -164,11 +204,28 @@ pub fn refine_glb(
     let png;
     let texture = if options.texture {
         let old = image.ok_or("This model has no Studio texture.")?;
-        if reference.is_none() && doc["asset"]["extras"]["skeuosTexture"] == true {
+        let reuse = reference.is_none() && q.refined_texture;
+        if reuse
+            && (additional.is_empty()
+                || q.additional_view.is_some()
+                || !q.additional_views.is_empty())
+        {
             return Err("Load the matching reference to rebuild an already refined texture.");
         }
-        let projection = texture::project(&points, &src.faces, min, max, old, reference)?;
-        png = projection.png;
+        let (mut atlas, projection) = if reuse {
+            (texture::existing(old)?, None)
+        } else {
+            let mut p = texture::project(&points, &src.faces, min, max, old, reference)?;
+            (std::mem::take(&mut p.atlas), Some(p))
+        };
+        let original_width = atlas.width() as f32;
+        let charts = additional
+            .iter()
+            .map(|&(angle, bytes)| texture::add_view(&mut atlas, &points, &src.faces, angle, bytes))
+            .collect::<Check<Vec<_>>>()?;
+        let base_scale = original_width / atlas.width() as f32;
+        let mut used = vec![0usize; charts.len()];
+        let mut seams = texture::Seams::default();
         let mut packed = Vec::new();
         let mut remap = HashMap::new();
         indices.clear();
@@ -182,28 +239,72 @@ pub fn refine_glb(
                 }
             }
         }
-        for (f, mut rear) in src.faces.iter().zip(projection.rear) {
-            if f.iter()
-                .any(|&i| boundary[src.topology.canonical[i as usize] as usize])
-            {
-                let offset = f[0] as usize * 32 + 24;
-                rear = f32::from_le_bytes(vertices[offset..offset + 4].try_into().unwrap()) >= 0.5;
+        let old_scale = doc["asset"]["extras"]["skeuosBaseScale"]
+            .as_f64()
+            .unwrap_or(1.) as f32;
+        for (face, f) in src.faces.iter().enumerate() {
+            let rim = f
+                .iter()
+                .any(|&i| boundary[src.topology.canonical[i as usize] as usize]);
+            let mut winner = 0;
+            let mut best = 0.;
+            if !rim {
+                for (j, chart) in charts.iter().enumerate() {
+                    if chart.scores[face] > best {
+                        winner = j + 1;
+                        best = chart.scores[face];
+                    }
+                }
             }
-            for &id in f {
+            if winner > 0 {
+                used[winner - 1] += 1;
+            }
+            let read_uv = |i: usize, k: usize| {
+                let at = i * 32 + 24 + k * 4;
+                f32::from_le_bytes(vertices[at..at + 4].try_into().unwrap())
+            };
+            let rear = if rim {
+                read_uv(f[0] as usize, 0) >= 0.5 * old_scale
+            } else {
+                projection.as_ref().is_some_and(|p| p.rear[face])
+            };
+            let mut corners = [[0.; 2]; 3];
+            for (corner, &id) in f.iter().enumerate() {
                 let i = id as usize;
                 let record = &vertices[i * 32..i * 32 + 24];
-                let index = *remap.entry((record, rear)).or_insert_with(|| {
-                    let index = (packed.len() / 32) as u32;
-                    packed.extend_from_slice(record);
-                    let [x, y, _] = projection.pixels[i];
-                    let u = (x + 0.5 + if rear { projection.width } else { 0. })
-                        / (2. * projection.width);
-                    let v = (y + 0.5) / projection.height;
-                    packed.extend(u.to_le_bytes());
-                    packed.extend(v.to_le_bytes());
-                    index
-                });
+                let [u, v] = if winner > 0 {
+                    let [u, v] = charts[winner - 1].uv[i];
+                    [u / atlas.width() as f32, v]
+                } else {
+                    let [u, v] = if let Some(p) = &projection {
+                        let [x, y, _] = p.pixels[i];
+                        [
+                            (x + 0.5 + if rear { p.width } else { 0. }) / (2. * p.width),
+                            (y + 0.5) / p.height,
+                        ]
+                    } else {
+                        [read_uv(i, 0), read_uv(i, 1)]
+                    };
+                    [u * base_scale, v]
+                };
+                corners[corner] = [u, v];
+                let index = *remap
+                    .entry((record, u.to_bits(), v.to_bits()))
+                    .or_insert_with(|| {
+                        let index = (packed.len() / 32) as u32;
+                        packed.extend_from_slice(record);
+                        packed.extend(u.to_le_bytes());
+                        packed.extend(v.to_le_bytes());
+                        index
+                    });
                 indices.extend(index.to_le_bytes());
+            }
+            if !charts.is_empty() {
+                seams.record(
+                    f.map(|id| src.topology.canonical[id as usize]),
+                    corners,
+                    winner,
+                );
             }
         }
         vertices = packed;
@@ -211,6 +312,39 @@ pub fn refine_glb(
             return Err("Unsupported asset metadata.");
         }
         doc["asset"]["extras"]["skeuosTexture"] = true.into();
+        let extras = doc["asset"]["extras"].as_object_mut().unwrap();
+        for key in ["skeuosView", "skeuosViews", "skeuosBaseScale", "skeuosFit"] {
+            extras.remove(key);
+        }
+        if !charts.is_empty() {
+            for (i, &n) in used.iter().enumerate() {
+                if n == 0 {
+                    return Err(match additional[i].0 {
+                        ViewAngle::Rear => {
+                            "No eligible rear triangles. Check the image and mesh openings."
+                        }
+                        ViewAngle::PositiveX => {
+                            "No eligible +X triangles. Use a left-facing profile."
+                        }
+                        ViewAngle::NegativeX => {
+                            "No eligible -X triangles. Use a right-facing profile."
+                        }
+                    });
+                }
+            }
+            seams.feather(&mut atlas, &charts);
+            let angles: Vec<_> = additional.iter().map(|v| v.0).collect();
+            if angles.len() == 1 {
+                extras.insert("skeuosView".into(), serde_json::json!(angles[0]));
+            }
+            extras.insert("skeuosViews".into(), serde_json::json!(angles));
+            extras.insert("skeuosBaseScale".into(), base_scale.into());
+            let stats:Vec<_>=charts.iter().enumerate().map(|(i,c)|serde_json::json!({
+                "angle": angles[i], "triangles": used[i], "overlap": c.fit.overlap, "shift": c.fit.shift, "scale": c.fit.scale
+            })).collect();
+            extras.insert("skeuosFit".into(), stats.into());
+        }
+        png = texture::encode(&atlas)?;
         doc["images"][0]["mimeType"] = "image/png".into();
         Some(png.as_slice())
     } else {

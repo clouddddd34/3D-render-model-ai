@@ -161,6 +161,17 @@ fn report_line(line: &str, channel: &Channel<Progress>) {
             })
             .unwrap_or(0);
         ("Reconstructing surface".into(), 63 + percent.min(28) as u8)
+    } else if let Some(step) = line.strip_prefix("Refining surface ") {
+        let done = step
+            .split_once('/')
+            .and_then(|(n, total)| {
+                n.parse::<u32>()
+                    .ok()?
+                    .saturating_mul(14)
+                    .checked_div(total.parse().ok()?)
+            })
+            .unwrap_or(0);
+        ("Sampling fine details".into(), 77 + done.min(14) as u8)
     } else if line.starts_with("Extracting mesh") {
         ("Applying texture and exporting".into(), 94)
     } else {
@@ -223,11 +234,32 @@ fn run_worker(command: &mut Command, channel: &Channel<Progress>) -> StudioResul
     Ok(())
 }
 
+#[derive(Clone, Copy, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+enum MeshQuality {
+    #[default]
+    Standard,
+    High,
+    Ultra,
+}
+
+impl MeshQuality {
+    fn argument(self) -> &'static str {
+        match self {
+            Self::Standard => "standard",
+            Self::High => "high",
+            Self::Ultra => "ultra",
+        }
+    }
+}
+
 fn run_generator(
     app: &AppHandle,
     source: String,
     channel: Channel<Progress>,
     refine_texture: bool,
+    quality: MeshQuality,
+    seed: u32,
 ) -> StudioResult<Asset> {
     let source = input_path(&source)?;
     let engine = engine_dir()?;
@@ -242,6 +274,7 @@ fn run_generator(
     run_worker(
         generator_command(&engine)?
             .args([source, &output])
+            .args(["--quality", quality.argument(), "--seed", &seed.to_string()])
             .env("CREATOR3D_WEIGHTS", weights),
         &channel,
     )?;
@@ -522,12 +555,19 @@ struct Refinement {
 }
 type PreviewStore = Arc<Mutex<Option<Refinement>>>;
 
+#[derive(Deserialize)]
+struct AdditionalView {
+    angle: skeuos::ViewAngle,
+    path: String,
+}
+
 #[tauri::command]
 async fn preview_refinement(
     app: AppHandle,
     id: String,
     options: skeuos::RefineOptions,
     reference: Option<String>,
+    additional: Vec<AdditionalView>,
     ticket: String,
     store: State<'_, PreviewStore>,
 ) -> StudioResult<Response> {
@@ -542,7 +582,20 @@ async fn preview_refinement(
             .as_deref()
             .map(|p| read_image_bytes(input_path(p)?))
             .transpose()?;
-        let bytes = skeuos::refine_glb(&original, options, image.as_deref()).map_err(message)?;
+        if additional.len() > 3 {
+            return Err("Too many views.".into());
+        }
+        let images = additional
+            .iter()
+            .map(|v| read_image_bytes(input_path(&v.path)?))
+            .collect::<StudioResult<Vec<_>>>()?;
+        let views: Vec<_> = additional
+            .iter()
+            .zip(&images)
+            .map(|(v, b)| (v.angle, b.as_slice()))
+            .collect();
+        let bytes = skeuos::refine_with_views(&original, options, image.as_deref(), &views)
+            .map_err(message)?;
         let mut state = store.lock().map_err(message)?;
         if state.as_ref().is_some_and(|item| item.ticket == ticket) {
             *state = Some(Refinement {
@@ -606,12 +659,21 @@ async fn generate(
     source: String,
     progress: Channel<Progress>,
     refine_texture: Option<bool>,
+    quality: Option<MeshQuality>,
+    seed: Option<u32>,
     busy: State<'_, Arc<Mutex<()>>>,
 ) -> StudioResult<Asset> {
     let busy = busy.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = lock_gpu(&busy)?;
-        run_generator(&app, source, progress, refine_texture.unwrap_or(false))
+        run_generator(
+            &app,
+            source,
+            progress,
+            refine_texture.unwrap_or(false),
+            quality.unwrap_or_default(),
+            seed.unwrap_or(42),
+        )
     })
     .await
     .map_err(message)?

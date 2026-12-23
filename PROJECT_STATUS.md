@@ -14,7 +14,9 @@ Build **Skeuos**, our Rust geometry engine, as the shared quality layer for Stud
 
 ## Current status
 
-- **Skeuos Phase 3** adds automatic texture refinement and optional surface smoothing to the inspection and repair tools. See the [measured results](geometry/PHASE3.md) and [roadmap](ROADMAP.md). The Studio milestones below track the earlier application rollout separately.
+- **Phase 5** adds adaptive generation in the CUDA worker and mesh quality and seed controls in Studio. High is the Studio default. The CLI keeps the original 97³ resolution unless given a quality flag. See [verification and build notes](geometry/PHASE5.md).
+
+- **Skeuos Phase 4.1** combines front, rear and side references on one existing model. [Assistant tools](geometry/ASSISTANTS.md) offer optional, local mesh inspection and repair previews over MCP. See the [measured results](geometry/PHASE4.md) and [roadmap](ROADMAP.md). The Studio milestones below track the earlier application rollout separately.
 - The machine's NVIDIA GeForce RTX 4050 Laptop GPU was detected with 6,141 MiB of VRAM. Windows is the first platform.
 - REA 7.2.0 and its skill were installed locally and registered with Codex. The MCP server answered a tool-list request, and REA was visible in Codex after restart. Use it as an optional development tool for observing workflows when needed.
 - Tripo's publicly documented image-to-3D workflow was reviewed. No Tripo API was connected.
