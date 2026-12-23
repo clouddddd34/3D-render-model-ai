@@ -9,6 +9,7 @@ import { useThumbnail } from './thumbnails';
 import { RegionEditor } from './RegionEditor';
 import { CelControls, ExpressionControls, FaceAlignment } from './FaceAlignment';
 import { defaultCel } from './cel';
+import { HairEditor } from './HairEditor';
 import { Modeling, type Design } from './Modeling';
 import { AssistantSetup } from './AssistantSetup';
 import './style.css';
@@ -51,20 +52,6 @@ const number = new Intl.NumberFormat();
 const filesize = (bytes: number) => bytes < 1048576
   ? (bytes / 1024).toFixed(1) + ' KiB' : (bytes / 1048576).toFixed(2) + ' MiB';
 const duration = (seconds: number) => Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
-
-function generationIssue(error: unknown): Issue {
-  const detail = String(error);
-  if (/out of (?:gpu )?memory|CUBLAS_STATUS_ALLOC_FAILED|CUDA_ERROR_OUT_OF_MEMORY/i.test(detail)) {
-    return { title: 'GPU memory ran out', help: 'Close other apps using the GPU, then try Generate again.', detail };
-  }
-  if (/No foreground found|Model returned an empty surface|Degenerate mesh/i.test(detail)) {
-    return { title: 'Could not reconstruct the subject', help: 'Try a PNG with one clear object on a transparent background.', detail };
-  }
-  if (/model files are missing|weights|CUDA is unavailable|could not start the generator/i.test(detail)) {
-    return { title: 'The local generator could not start', help: 'Check the NVIDIA driver and run setup.ps1 from the project folder.', detail };
-  }
-  return { title: 'Generation failed', help: 'Check that the source image is still available, then try again.', detail };
-}
 
 function Menu({ name, actions }: { name: string; actions: MenuAction[] }) {
   const [expanded, setExpanded] = useState(false);
@@ -496,8 +483,8 @@ function App() {
   const [edited, setEdited] = useState<Reference | null>(null);
   const [useEdited, setUseEdited] = useState(false);
   const [instruction, setInstruction] = useState('');
-  const [editorAvailable, setEditorAvailable] = useState<boolean | null>(null);
-  const [editing, setEditing] = useState(false);
+  const [editorAvailable, setEditorAvailable] = useState(false);
+  const [openingModel, setOpeningModel] = useState(false);
   const [stage, setStage] = useState('');
   const [elapsed, setElapsed] = useState(0);
   const [shading, setShading] = useState<Shading>('Material');
@@ -526,13 +513,10 @@ function App() {
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [regionOpen, setRegionOpen] = useState(false);
   const [faceOpen, setFaceOpen] = useState(false);
+  const [hairOpen, setHairOpen] = useState(false);
   const [modeling, setModeling] = useState<'new' | 'revise' | null>(null);
   const [refinement, setRefinement] = useState<RefinementRequest | 'rig' | null>(null);
   const [pose, setPose] = useState(restPose);
-  const [refineTexture, setRefineTexture] = useState(true);
-  const [quality, setQuality] = useState('high');
-  const [seed, setSeed] = useState('42');
-  const seedValid = /^\d+$/.test(seed) && Number(seed) <= 4294967295;
   const [notice, setNotice] = useState('');
   const [preferExport, setPreferExport] = useState(true);
   const locked = useRef(false);
@@ -559,7 +543,7 @@ function App() {
     if (selected) {
       invoke<ArrayBuffer>('read_model', { id: selected.id })
         .then(bytes => { if (active) setLoaded({ id: selected.id, bytes }); })
-        .catch(() => { if (active) setViewError('The saved GLB could not be read. Try generating this model again.'); });
+        .catch(() => { if (active) setViewError('The saved GLB could not be read. Try importing a backup copy.'); });
     }
     return () => { active = false; };
   }, [selected]);
@@ -583,13 +567,40 @@ function App() {
     setNotice('');
   }
 
-  const importImage = useCallback(async (path: string) => {
+  const select = useCallback((asset: Asset) => {
+    if (asset.id === selected?.id) return;
+    setOverlay(undefined);
+    setRepair(null);
+    setRefinement(null);
+    setPose(restPose);
+    setFaceRequest(0);
+    setRegionOpen(false);
+    setFaceOpen(false);
+    setHairOpen(false);
+    setStats(null);
+    setViewError('');
+    setSelected(asset);
+    setPreferExport(true);
+    setNotice('');
+  }, [selected]);
+
+  const importFile = useCallback(async (path: string) => {
+    const isModel = /\.glb$/i.test(path);
+    if (meshJob.current) return;
     if (locked.current || loadingInput.current) return;
     loadingInput.current = true;
-    setImporting(true);
+    if (isModel) setOpeningModel(true);
+    else setImporting(true);
     setIssue(null);
     setNotice('');
     try {
+      if (isModel) {
+        const asset = await invoke<Asset>('import_model', { path });
+        setHistory(list => [asset, ...list.filter(item => item.id !== asset.id)]);
+        select(asset);
+        setNotice('Imported a copy into the library');
+        return;
+      }
       const bytes = await invoke<ArrayBuffer>('read_reference', { path });
       const url = URL.createObjectURL(new Blob([bytes]));
       const image = new Image();
@@ -601,12 +612,14 @@ function App() {
       setInstruction('');
       setPreferExport(false);
     } catch (error) {
-      setIssue({ title: 'Could not open the image', help: 'Choose a readable PNG, JPEG, or WebP under 32 MB.', detail: String(error) });
+      if (isModel) setIssue({ title: 'Could not import model', help: 'Choose a self-contained GLB up to 64 MiB with one indexed triangle primitive.', detail: String(error) });
+      else setIssue({ title: 'Could not open the image', help: 'Choose a readable PNG, JPEG, or WebP under 32 MB.', detail: String(error) });
     } finally {
       loadingInput.current = false;
       setImporting(false);
+      setOpeningModel(false);
     }
-  }, []);
+  }, [select]);
 
   useEffect(() => {
     let disposed = false;
@@ -614,13 +627,13 @@ function App() {
     getCurrentWebview().onDragDropEvent(({ payload }) => {
       if (payload.type === 'over' || payload.type === 'enter') setDragging(!locked.current && !loadingInput.current && !dialogOpen.current);
       if (payload.type === 'leave' || payload.type === 'drop') setDragging(false);
-      if (payload.type === 'drop' && payload.paths[0] && !dialogOpen.current) void importImage(payload.paths[0]);
+      if (payload.type === 'drop' && payload.paths[0] && !dialogOpen.current) void importFile(payload.paths[0]);
     }).then(unlisten => { if (disposed) unlisten(); else unsubscribe = unlisten; })
       .catch(error => {
         if (!disposed) setIssue({ title: 'Drag and drop is unavailable', help: 'Use File → Open image to import a reference.', detail: String(error) });
       });
     return () => { disposed = true; unsubscribe?.(); };
-  }, [importImage]);
+  }, [importFile]);
 
   const pickImage = useCallback(async () => {
     if (locked.current || loadingInput.current || dialogOpen.current) return null;
@@ -634,31 +647,25 @@ function App() {
   }, []);
   const choose = useCallback(async () => {
     const path = await pickImage();
-    if (path) await importImage(path);
-  }, [importImage, pickImage]);
+    if (path) await importFile(path);
+  }, [importFile, pickImage]);
 
-  const select = useCallback((asset: Asset) => {
-    if (asset.id === selected?.id) return;
-    setOverlay(undefined);
-    setRepair(null);
-    setRefinement(null);
-    setPose(restPose);
-    setFaceRequest(0);
-    setRegionOpen(false);
-    setFaceOpen(false);
-    setStats(null);
-    setViewError('');
-    setSelected(asset);
-    setPreferExport(true);
-    setNotice('');
-  }, [selected]);
+  const chooseModel = useCallback(async () => {
+    if (locked.current || loadingInput.current || dialogOpen.current || meshJob.current) return;
+    dialogOpen.current = true;
+    try {
+      const path = await open({ multiple: false, filters: [{ name: 'GLB model', extensions: ['glb'] }] });
+      if (path) await importFile(path);
+    } catch (error) {
+      setIssue({ title: 'Could not open the file picker', help: 'Try dropping a GLB into Studio.', detail: String(error) });
+    } finally { dialogOpen.current = false; }
+  }, [importFile]);
 
-  const generationReference = useEdited ? edited ?? reference : reference;
+  const activeReference = useEdited ? edited ?? reference : reference;
 
   async function editReference() {
     if (!editorAvailable || !reference || !instruction.trim() || locked.current || loadingInput.current || dialogOpen.current) return;
     locked.current = true;
-    setEditing(true);
     setIssue(null);
     setNotice('');
     setStage('Starting image editor');
@@ -677,48 +684,19 @@ function App() {
       setNotice('Edited reference ready to review');
     } catch (error) {
       const detail = String(error);
-      const issue = generationIssue(error);
+      const outOfMemory = /out of (?:gpu )?memory|CUBLAS_STATUS_ALLOC_FAILED|CUDA_ERROR_OUT_OF_MEMORY/i.test(detail);
       setIssue({
-        title: issue.title === 'GPU memory ran out' ? issue.title : 'Could not edit the reference',
-        help: issue.title === 'GPU memory ran out' ? 'Close other apps using the GPU, then try editing again.' :
+        title: outOfMemory ? 'GPU memory ran out' : 'Could not edit the reference',
+        help: outOfMemory ? 'Close other apps using the GPU, then try editing again.' :
           /Instruction is too long/.test(detail) ? 'Use a shorter instruction.' : 'Try a shorter edit or run setup.ps1 -ImageEditor to check the model files.',
         detail,
       });
     } finally {
       clearInterval(timer);
       locked.current = false;
-      setEditing(false);
       setStage('');
     }
   }
-
-  const generate = useCallback(async () => {
-    if (!generationReference || !seedValid || locked.current || loadingInput.current || dialogOpen.current) return;
-    locked.current = true;
-    setIssue(null);
-    setNotice('');
-    setStage('Starting generator');
-    setElapsed(0);
-    const startedAt = performance.now();
-    const timer = window.setInterval(() => setElapsed(Math.floor((performance.now() - startedAt) / 1000)), 250);
-    const progress = new Channel<{ label: string }>();
-    progress.onmessage = update => { if (locked.current) setStage(update.label); };
-    try {
-      const asset = await invoke<Asset>('generate', { source: generationReference.path, progress, refineTexture, quality, seed: Number(seed) });
-      setHistory(list => [asset, ...list.filter(item => item.id !== asset.id)]);
-      setShading('Material');
-      setWireframe(false);
-      select(asset);
-      setNotice(refineTexture && !asset.skeuos?.quality?.refinedTexture ? 'Model saved with original texture · refinement unavailable' : 'Model added to library');
-    } catch (error) {
-      setPreferExport(false);
-      setIssue(generationIssue(error));
-    } finally {
-      clearInterval(timer);
-      locked.current = false;
-      setStage('');
-    }
-  }, [generationReference, select, refineTexture, quality, seed, seedValid]);
 
   const exportGlb = useCallback(async (assembly = false) => {
     if (!selected || dialogOpen.current) return;
@@ -766,12 +744,12 @@ function App() {
 
   useEffect(() => {
     function shortcuts(event: KeyboardEvent) {
-      if (assistantOpen || modeling || regionOpen || faceOpen || refinement || repair || previewRemoval !== null || event.repeat || event.isComposing || event.altKey || event.metaKey) return;
+      if (hairOpen || assistantOpen || modeling || regionOpen || faceOpen || refinement || repair || previewRemoval !== null || event.repeat || event.isComposing || event.altKey || event.metaKey) return;
       if (event.target instanceof HTMLElement && (event.target.isContentEditable ||
         event.target.closest('input, textarea, select, [role="textbox"]'))) return;
       const key = event.key.toLowerCase();
       const action = event.ctrlKey ? ({
-        o: choose, enter: generate, e: exportGlb,
+        o: choose, i: chooseModel, e: exportGlb,
       } as Record<string, () => void>)[key] : key === 'f' && !event.shiftKey ? frameModel : undefined;
       if (!action) return;
       event.preventDefault();
@@ -779,24 +757,23 @@ function App() {
     }
     window.addEventListener('keydown', shortcuts);
     return () => window.removeEventListener('keydown', shortcuts);
-  }, [choose, generate, exportGlb, frameModel, previewRemoval, repair, refinement, regionOpen, faceOpen, modeling, assistantOpen]);
+  }, [choose, chooseModel, exportGlb, frameModel, previewRemoval, repair, refinement, regionOpen, faceOpen, modeling, assistantOpen, hairOpen]);
 
-  const busy = Boolean(stage);
+  const busy = Boolean(stage) || openingModel;
   const inputLocked = busy || importing;
-  const canGenerate = Boolean(reference) && seedValid && !inputLocked;
   const canExport = Boolean(selected) && !exporting;
   const model = loaded?.id === selected?.id ? loaded?.bytes ?? null : null;
-  const viewportMessage = viewError || (selected ? (stats ? '' : 'Opening model…') : 'Generate or select a model to inspect it here.');
+  const viewportMessage = viewError || (selected ? (stats ? '' : 'Opening model…') : 'Build a model with Skeuos or import a GLB.');
   const modelPreferred = Boolean(selected && preferExport && !busy);
-  const status = busy ? stage : cleaning ? 'Cleaning mesh' : issue ? issue.title : viewError ? 'Preview unavailable' : exporting ? 'Exporting GLB' :
+  const status = openingModel ? 'Inspecting GLB' : stage ? stage : cleaning ? 'Cleaning mesh' : issue ? issue.title : viewError ? 'Preview unavailable' : exporting ? 'Exporting GLB' :
     importing ? 'Reading reference image' : selected && !stats ? 'Opening model' : notice ||
-    (reference ? 'Ready to generate' : selected ? 'Model ready' : 'Add a reference image');
+    (reference ? 'Reference ready' : selected ? 'Model ready' : 'Skeuos ready');
 
   return <div className="shell">
     <nav className="top-toolbar" aria-label="Studio menus">
       <Menu name="File" actions={[
         { label: 'Open image…', shortcut: 'Ctrl+O', run: choose, disabled: inputLocked || exporting },
-        { label: 'Generate', shortcut: 'Ctrl+Enter', run: generate, disabled: !canGenerate || exporting },
+        { label: 'Import GLB…', shortcut: 'Ctrl+I', run: chooseModel, disabled: inputLocked || exporting || cleaning },
         { label: 'Export GLB…', shortcut: 'Ctrl+E', run: exportGlb, disabled: !canExport },
       ]}/>
       <Menu name="View" actions={[
@@ -811,9 +788,9 @@ function App() {
       <button className="menu-trigger" disabled={inputLocked || cleaning || exporting}
         onClick={() => setAssistantOpen(true)}>AI tools</button>
     </nav>
-    {assistantOpen && <AssistantSetup selected={selected} reference={generationReference?.path}
+    {assistantOpen && <AssistantSetup selected={selected} reference={activeReference?.path}
       choose={pickImage} close={() => setAssistantOpen(false)}/>}
-    {modeling && <Modeling selected={selected} choose={pickImage} loaded={generationReference?.path} initial={modeling === 'revise' ? selected?.design : undefined}
+    {modeling && <Modeling selected={selected} choose={pickImage} loaded={activeReference?.path} initial={modeling === 'revise' ? selected?.design : undefined}
       close={() => setModeling(null)} saved={asset => {
         setModeling(null);
         setHistory(list => [asset, ...list]);
@@ -826,7 +803,7 @@ function App() {
         <h1 className="panel-heading" id="reference-title">Reference image</h1>
         <div className="panel-body">
           {reference ? <>
-            {edited ? <div className="reference-versions" role="group" aria-label="Reference used for generation">
+            {edited ? <div className="reference-versions" role="group" aria-label="Active reference">
               <div className="reference-tile">
                 <button type="button" className="reference-choice" aria-pressed={!useEdited} disabled={inputLocked} onClick={() => { setUseEdited(false); setPreferExport(false); }}>
                   <img src={reference.url} alt=""/> Original
@@ -858,40 +835,23 @@ function App() {
             <span>{importing ? 'Reading image…' : 'Drop an image or browse'}</span>
             <small>PNG, JPEG, WebP</small>
           </button>}
-          <p className="model-engine">Hunyuan3D Mini Turbo, runs on your GPU</p>
-          <div className="generation-settings">
-            <label>Mesh quality
-              <select value={quality} disabled={inputLocked} onChange={e => setQuality(e.target.value)}>
-                <option value="standard">Standard · 97³</option>
-                <option value="high">High · 193³</option>
-                <option value="ultra">Ultra · 257³</option>
-              </select>
-            </label>
-            <label title="Keep the same seed to compare quality settings">Seed
-              <input type="text" inputMode="numeric" value={seed} disabled={inputLocked}
-                aria-invalid={!seedValid} onChange={e => setSeed(e.target.value)}/>
-            </label>
+          <div className="skeuos-actions">
+            <button className="primary" disabled={inputLocked || cleaning || exporting} onClick={() => setAssistantOpen(true)}>Set up AI tools</button>
+            <button disabled={inputLocked || cleaning || exporting} onClick={() => setModeling('new')}>Build from a recipe</button>
+            <button disabled={inputLocked || cleaning || exporting} onClick={chooseModel}>Import GLB…</button>
           </div>
-          {!seedValid && <p role="alert" className="seed-error">Enter a seed from 0 to 4294967295.</p>}
-          {quality === 'ultra' && <p className="quality-hint">Slower. Check fine details for stray pieces.</p>}
-          <label className="refine-generation"><input type="checkbox" checked={refineTexture} disabled={busy}
-            onChange={e => setRefineTexture(e.target.checked)}/> Refine texture after generation</label>
-          <button type="button" className={'full-width' + (modelPreferred ? '' : ' primary')}
-            disabled={!canGenerate || exporting} onClick={generate}>{busy && !editing ? 'Generating…' : 'Generate'}</button>
-          {!reference && <p className="field-hint">Add an image to generate</p>}
-          {busy && <div className="generation-progress">
-            <div className="generation-stage"><span>{stage}</span><time>{duration(elapsed)}</time></div>
-            <div className="indeterminate" role="progressbar" aria-label="Generation in progress"><span/></div>
+          <p className="field-hint">Connect an MCP assistant, then preview its recipe in Skeuos. You choose what to share and save.</p>
+          {stage && <div className="editor-progress">
+            <div className="editor-stage"><span>{stage}</span><time>{duration(elapsed)}</time></div>
+            <div className="indeterminate" role="progressbar" aria-label="Editing reference"><span/></div>
           </div>}
-          {reference && <details className="edit-reference">
+          {reference && editorAvailable && <details className="edit-reference">
             <summary>Edit reference</summary>
-            {editorAvailable ? <>
               <label htmlFor="edit-instruction">Instruction</label>
               <textarea id="edit-instruction" value={instruction} maxLength={280} rows={5}
                 placeholder="Make the blue roof red" disabled={inputLocked} onChange={event => setInstruction(event.target.value)}/>
               <button type="button" className="full-width" disabled={inputLocked || !instruction.trim() || exporting}
-                onClick={editReference}>{editing ? 'Editing…' : 'Preview edit'}</button>
-            </> : <p className="field-hint">{editorAvailable === null ? 'Checking local image editor…' : 'Install the local editor with setup.ps1 -ImageEditor, then reopen Studio.'}</p>}
+                onClick={editReference}>{busy ? 'Editing…' : 'Preview edit'}</button>
           </details>}
           {issue && <div className="issue" role="alert">
             <div className="issue-heading"><strong>{issue.title}</strong><button type="button" className="icon-button"
@@ -947,6 +907,13 @@ function App() {
             <h2>Pose preview · {stats.joints} joints</h2>
             <PoseControls pose={pose} change={setPose}/>
             {stats.expressions && <>
+              <button className="full-width export" disabled={busy || cleaning} onClick={()=>setHairOpen(true)}>
+                {stats.hair ? 'Edit hairstyle' : 'Add hairstyle'}
+              </button>
+              {hairOpen && model && <HairEditor asset={selected} original={model} initial={stats.hair} cel={stats.cel}
+                cancel={()=>setHairOpen(false)} saved={asset=>{
+                  setHistory(list=>[asset,...list]); select(asset); setNotice('Hairstyle saved on a separate rig');
+                }}/>}
               {shading==='Cel' && !wireframe && <>
                 <h2>Cel lighting</h2>
                 <CelControls value={cel} change={setCel}/>
@@ -965,20 +932,20 @@ function App() {
           </>)}
           {selected?.design && <button className="full-width export" disabled={inputLocked || cleaning || exporting}
             onClick={() => setModeling('revise')}>Revise recipe</button>}
-          {selected && stats && faceOpen && <FaceAlignment id={selected.id} front={generationReference?.path} choose={pickImage}
+          {selected && stats && faceOpen && <FaceAlignment id={selected.id} front={activeReference?.path} choose={pickImage}
             close={() => setFaceOpen(false)} saved={asset => {
               setHistory(list => [asset, ...list]);
               select(asset);
               setNotice('Saved a separate model · ' + asset.name);
             }}/>}
-          {selected && stats && regionOpen && <RegionEditor asset={selected} front={generationReference?.path} choose={pickImage}
+          {selected && stats && regionOpen && <RegionEditor asset={selected} front={activeReference?.path} choose={pickImage}
             close={() => setRegionOpen(false)} saved={asset => {
               setHistory(list => [asset, ...list]);
               select(asset);
               setNotice('Edited copy saved');
             }}/>}
           {selected && stats && !stats.joints && <MeshChecks key={selected.id} asset={selected} busy={cleaning || busy} preview={setPreviewRemoval}
-            overlay={overlay} setOverlay={setOverlay} repair={setRepair} reference={generationReference} refine={setRefinement} pickView={pickImage}/>}
+            overlay={overlay} setOverlay={setOverlay} repair={setRepair} reference={activeReference} refine={setRefinement} pickView={pickImage}/>}
           {selected && model && refinement && <RefinementPreview asset={selected} original={model} request={refinement}
             cancel={() => setRefinement(null)} onSaved={asset => {
               setHistory(list => [asset, ...list]);
@@ -1001,10 +968,10 @@ function App() {
       <h2 className="library-title" id="library-title">Model library</h2>
       {history.length ? <div className="library-items">
         {history.map(asset => <LibraryItem key={asset.id} asset={asset} selected={asset.id === selected?.id} onSelect={() => select(asset)}/>)}
-      </div> : <p className="library-empty">{historyLoaded ? 'Generated models appear here.' : 'Loading models…'}</p>}
+      </div> : <p className="library-empty">{historyLoaded ? 'Saved and imported models appear here.' : 'Loading models…'}</p>}
     </section>
 
-    <footer className="status-bar"><span role="status">{status}</span>{busy && <time aria-label="Elapsed time">{duration(elapsed)}</time>}</footer>
+    <footer className="status-bar"><span role="status">{status}</span>{stage && <time aria-label="Elapsed time">{duration(elapsed)}</time>}</footer>
   </div>;
 }
 

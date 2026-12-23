@@ -3,6 +3,16 @@ use skeuos::{Part, inspect_glb, keep_largest};
 use std::{env, fs, io::Write};
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args_os().collect();
+    if args.get(1).is_some_and(|a| a == "hair-style") {
+        if args.len() != 5 {
+            return Err("Usage: skeuos hair-style expression.glb hair.json new.glb".into());
+        }
+        let style: skeuos::face::Hair = serde_json::from_slice(&fs::read(&args[3])?)?;
+        let result = style.apply(&fs::read(&args[2])?)?;
+        fs::File::create_new(&args[4])?.write_all(&result)?;
+        println!("Hair rig saved, checksum {}", skeuos::checksum(&result));
+        return Ok(());
+    }
     if args.get(1).is_some_and(|a| a == "cel-style") {
         if args.len() != 5 {
             return Err("Usage: skeuos cel-style expression.glb cel.json new.glb".into());

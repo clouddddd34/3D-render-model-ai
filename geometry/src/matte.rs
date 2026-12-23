@@ -101,3 +101,21 @@ pub(crate) fn remove_uniform_background(image: &mut RgbaImage) {
         }
     }
 }
+
+#[test]
+fn screenshot_border_does_not_become_the_background_sample() {
+    use image::Rgba;
+    let mut image = RgbaImage::from_pixel(100, 100, Rgba([190, 188, 189, 255]));
+    for y in 0..100 {
+        for x in 0..3 {
+            image.put_pixel(x, y, Rgba([18, 19, 20, 255]));
+        }
+    }
+    for y in 20..80 {
+        for x in 42..58 {
+            image.put_pixel(x, y, Rgba([91, 35, 42, 255]));
+        }
+    }
+    remove_uniform_background(&mut image);
+    assert_eq!(image.pixels().filter(|p| p[3] > 0).count(), 16 * 60);
+}

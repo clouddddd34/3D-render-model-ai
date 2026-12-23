@@ -12,7 +12,8 @@ pub use inspect::{
 };
 mod topology;
 pub use inspect::{
-    Defects, Generation, MeshReport, Quality, RepairOptions, inspect_glb, keep_largest, repair_glb,
+    Defects, Generation, MeshReport, Quality, RepairOptions, inspect_embedded_glb, inspect_glb,
+    keep_largest, repair_glb,
 };
 use serde::Deserialize;
 use serde_json::json;

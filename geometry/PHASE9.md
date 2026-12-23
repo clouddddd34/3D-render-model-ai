@@ -1,6 +1,6 @@
 # Phase 9 · Character rigging
 
-[Studio workflow](#studio-workflow) · [Cel lighting](#phase-93h--cel-lighting-and-outlines) · [Illustrated eyes](#phase-93g--illustrated-eyes) · [CPU gallery](#run-the-character-gallery) · [Speech cues](#write-a-speech-clip) · [Checks](#character-checks) · [Body fitting](#phase-92--fit-a-character) · [Manual rigging](#phase-91--manual-rigging)
+[Studio workflow](#studio-workflow) · [Hair](#phase-93i--editable-hair) · [Cel lighting](#phase-93h--cel-lighting-and-outlines) · [Illustrated eyes](#phase-93g--illustrated-eyes) · [CPU gallery](#run-the-character-gallery) · [Speech cues](#write-a-speech-clip) · [Checks](#character-checks) · [Body fitting](#phase-92--fit-a-character) · [Manual rigging](#phase-91--manual-rigging)
 
 ![Ember in a neutral pose, a wink and a rounded speech pose](../docs/characters/ember.png)
 
@@ -14,6 +14,41 @@
 4. **Build the moving surfaces.** Stay in the sculpt preview. Keep the built-in speech demo or choose **Load speech JSON**. Select **Preview expressions**. Skeuos rebuilds the eyelid and lip contours, adds the mouth interior, fits the skeleton and writes the animation.
 5. **Test the rig.** Choose **Frame face**. Blink one eye at a time, turn the head and use **Gaze**. Disable **Link eyes** to move each eye separately. Play the speech clip and check the mouth from both sides. **Stop speech** restores the manual mouth controls. **Reset face** clears facial weights and stops playback.
 6. **Keep the result.** Choose **Save expression rig**, then **Export GLB** from the library. The GLB opens at rest and includes the timed clip. Pose weights and camera angles are temporary. Return to the original for further mesh edits.
+
+## Phase 9.3i · Editable hair
+
+![Tide with Plum hair under three lights, turning the head and viewed from the side and rear](../docs/characters/tide-hair.png)
+
+*The top row shows the standard material and two Cel light directions. Below, the head turns 30°, then the whole character rotates for a near-profile and rear review. The hair is part of the exported mesh.*
+
+1. Select a saved **expression rig** in the library. Choose **Add hairstyle**. Start from a level head with a clearly defined crown. Both the original and illustrated eyes work.
+2. Under **Cut & color**, choose **Mist** for a longer bob or **Plum** for short, swept locks. Adjust the silhouette, base color and highlights. Select **Bangs** to edit the seven fringe tips in front-view order.
+3. Choose **Update preview** after changing the cut. Switch between **Original** and **Preview**, orbit around the head, then choose **Frame head** to return to the front. Use **Raise brows** and **Turn head** to check clearance. Clay shows the silhouette without the painted highlights.
+4. With **Preview** active, choose **Save hair copy**. The copy retains its source lighting preset, expression targets and speech clip. The editor's inspection pose and shading mode are temporary. Select the new copy and choose **Edit hairstyle** to revise it. Each edit replaces the generated locks and saves a separate rig.
+
+| Control | JSON field | Range and effect |
+| --- | --- | --- |
+| Base color and highlight | `color`, `highlight` | Three RGB bytes each. The texture includes strand shading and a highlight band. |
+| Shine | `shine` | 0–1. Controls the painted highlight and the extra moving reflection in Cel mode. |
+| Length and volume | `length`, `volume` | 0–1 each. Length moves the side and back tips. Volume adds clearance around the fitted scalp. |
+| Fringe sweep | `sweep` | −1 to 1. Bends the front guides in opposite directions. |
+| Tip flare | `flare` | 0–1. Changes the outward curl of the tips and fine strands. |
+| Bangs | `bangs` | Seven values from 0 to 1. Increase a value to extend that tip toward the brow. |
+
+**Fit limits.** Skeuos preserves hair painted or modeled into the source. It can show through the fringe or neckline. Choose a matching base color or start with a short-haired source. Check the profile and collar at both ends of a turn. The locks overlap at their roots and follow the head rigidly. They have no collision simulation or secondary motion.
+
+### Reproduce the hair comparison
+
+Run the [gallery](#run-the-character-gallery) first. Each folder includes `hair.glb`. Ember uses [Mist](examples/hair.json) and Tide uses [Plum](examples/plum.json). To try a different cut from the repository root, use a fresh output filename for each step.
+
+```powershell
+cargo run --locked --manifest-path geometry/Cargo.toml -- hair-style character-gallery/ember/cel.glb geometry/examples/plum.json character-gallery/ember/short.glb
+cargo run --locked --manifest-path geometry/Cargo.toml -- hair-style character-gallery/ember/short.glb geometry/examples/hair.json character-gallery/ember/revised.glb
+node geometry/tests/ultra-rig.mjs --expressions character-gallery/ember/revised.glb --sample
+node geometry/tests/cel-render.mjs character-gallery/ember/revised.glb character-gallery/ember/hair.png
+```
+
+The renderer uses the [same local Chrome setup](#reproduce-the-cel-preview) as the lighting test. The [geometry implementation](src/inspect/refine/region/face/hair.rs) adds a closed scalp and 49 closed locks with 16,400 vertices and 32,600 triangles in total. The single skinned primitive stores the recipe under `meshes[0].extras.hairStyle` and the original vertex, triangle and texture row counts under `hairStart`. Keep the Studio copy for editing. External tools that strip metadata or reorder vertices can prevent subsequent edits.
 
 ## Phase 9.3h · Cel lighting and outlines
 

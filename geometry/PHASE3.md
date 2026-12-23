@@ -2,11 +2,9 @@
 
 23 December 2026 · Windows preview · RTX 4050 Laptop GPU, 6,141 MiB
 
-**Decision.** Keep Mini Turbo for shape generation. Run the texture pass on the CPU after the worker exits. Default it on for new Studio generations with a checkbox to opt out. Apply geometry smoothing only by explicit request. An existing asset stays untouched when previewing or saving a revision.
+The CPU texture pass runs on request for supported textured meshes. Previewing and saving a revision preserve the original asset. Historical tests below include controls that have since been retired.
 
 ## Research and constraints
-
-[Tencent's Hunyuan3D 2 repository](https://github.com/Tencent-Hunyuan/Hunyuan3D-2) lists 16 GB VRAM for the combined shape and texture pipeline. [Hunyuan3D 2.1](https://github.com/Tencent-Hunyuan/Hunyuan3D-2.1) lists 21 GB for texture alone. Those are upstream requirements for different configurations from our local Mini Turbo worker. Their full pipelines exceed this laptop's capacity in the documented configurations.
 
 The [Open3D mesh tutorial](https://www.open3d.org/docs/latest/tutorial/geometry/mesh.html#Taubin-filter) describes using opposing Laplacian filters to reduce shrinkage. Our Rust implementation uses two pairs of passes at 0.5 and −0.53, pins vertices near reported edge issues and strong changes in face orientation, moves UV duplicates together and caps movement at 18% of the shortest neighboring edge. It recomputes area-weighted normals. Smoothing can soften small features. It cannot reconstruct fingers or generate facial anatomy.
 
@@ -19,7 +17,7 @@ The original worker assigns triangles to atlas halves by their position relative
 1. Use the cropped reference when available. Reuse Studio's uniform-background removal and preserve supplied alpha. Size the front atlas between 512 and 1,024 pixels per axis. Legacy previews can instead use an original embedded front texture. They cannot recover missing detail.
 2. Rasterize triangle depth from the front. Select the front or estimated rear chart using triangle orientation and projected depth. Preserve chart assignment next to open edges so new seams do not interfere with hole filling.
 3. Extend interior colors past the transparent fringe. Sample inset colors within each contiguous foreground span and smooth the rear estimate more vertically than horizontally. This reduces background bleed while retaining differences between limbs. UVs and render vertex counts may change even when the triangle positions stay identical.
-4. Recheck the GLB. Reject changes in triangle, component, edge defect or degenerate counts. If automatic texture refinement cannot run, Studio keeps the worker's model and indicates the fallback. The manual preview caches its candidate in memory and saves those bytes to a new library asset.
+4. Recheck the GLB. Reject changes in triangle, component, edge defect or degenerate counts. The manual preview caches its candidate in memory and saves those bytes to a new library asset.
 
 ## Verification
 

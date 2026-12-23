@@ -4,13 +4,14 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { addLighting, disposeModel, studioColors } from './scene';
 import { celPass, defaultCel, readCel, type Cel } from './cel';
+import type { Hair } from './HairEditor';
 
 export type Shading = 'Material' | 'Clay' | 'Cel';
 export type CameraAngle = 'front' | 'rear' | 'positiveX' | 'negativeX';
 const directions: Record<CameraAngle, [number, number, number]> = {
   front: [0, 0, 1], rear: [0, 0, -1], positiveX: [1, 0, 0], negativeX: [-1, 0, 0],
 };
-export interface MeshStats { vertices: number; triangles: number; joints?: number; expressions?: boolean; speech?: boolean; cel?: Cel }
+export interface MeshStats { vertices: number; triangles: number; joints?: number; expressions?: boolean; speech?: boolean; cel?: Cel; hair?: Hair }
 export interface Pose { joint: string; degrees: number; skeleton: boolean; weights?: Record<string, number>; speaking?: boolean }
 export interface Defects { open: number[][]; multiple: number[][]; winding: number[][]; truncated: boolean }
 interface DisplayOptions { shading: Shading; wireframe: boolean; defects?: Defects; pose?: Pose; cel?: Cel }
@@ -45,7 +46,8 @@ function drawAxes(canvas: HTMLCanvasElement, camera: T.Camera) {
   }
 }
 
-export function Viewport({ model, shading, wireframe, frameRequest, onStats, onError, defects, preserveView, viewRequest, pose, faceRequest, cel }: {
+export function Viewport({ model, shading, wireframe, frameRequest, onStats, onError, defects, preserveView, viewRequest, pose, faceRequest, cel, frameHair }: {
+  frameHair?: boolean;
   cel?: Cel;
   faceRequest?: number;
   pose?: Pose;
@@ -231,7 +233,14 @@ export function Viewport({ model, shading, wireframe, frameRequest, onStats, onE
           if (Array.isArray(faceCenter) && faceCenter.length === 3 && faceCenter.every(Number.isFinite) &&
               Number.isFinite(eyeSpacing) && eyeSpacing > 0) {
             const center = node.localToWorld(new T.Vector3().fromArray(faceCenter));
-            faceBounds = new T.Sphere(center, 2.45 * eyeSpacing / longest);
+            stats.hair = node.userData.hairStyle;
+            if (frameHair) {
+              // Include the crown tuft even on heads with a high forehead.
+              const top = previewBox.max.y + (stats.hair ? 0 : 1.2 * eyeSpacing / longest);
+              const bottom = center.y - 3.5 * eyeSpacing / longest;
+              center.y = (top + bottom) / 2;
+              faceBounds = new T.Sphere(center, Math.max((top - bottom) / 2, 4.25 * eyeSpacing / longest));
+            } else faceBounds = new T.Sphere(center, 2.45 * eyeSpacing / longest);
             controls.minDistance = faceBounds.radius * 1.2;
             stats.expressions = true;
             const clip = animations.find(a => a.name === 'Speech');
@@ -329,7 +338,7 @@ export function Viewport({ model, shading, wireframe, frameRequest, onStats, onE
       renderer.forceContextLoss();
       renderer.domElement.remove();
     };
-  }, [model, onStats, onError, preserveView]);
+  }, [model, onStats, onError, preserveView, frameHair]);
 
   useEffect(() => { actions.current?.style({ shading, wireframe, defects, pose, cel }); }, [shading, wireframe, defects, pose, cel]);
   useEffect(() => { actions.current?.frame(); }, [frameRequest]);

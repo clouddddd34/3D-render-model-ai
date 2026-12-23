@@ -1,6 +1,6 @@
 # Using Skeuos with AI assistants
 
-Skeuos offers an optional local Model Context Protocol (MCP) server over standard input and output. The host can start it without a file for procedural design, or with one GLB for inspection and region editing. The server takes an in-memory snapshot of that file and accepts structured tool calls. It has no network listener, API key, shell tool, library browser or save command. The standalone CLI and these tools work without the Tencent worker or an NVIDIA GPU.
+Skeuos offers an optional local Model Context Protocol (MCP) server over standard input and output. The host can start it without a file for procedural design, or with one GLB for inspection and region editing. The server takes an in-memory snapshot of that file and accepts structured tool calls. It has no network listener, API key, shell tool, library browser or save command. The standalone CLI and these tools work on CPU without model weights.
 
 | Tool | Inputs | Result |
 | --- | --- | --- |
@@ -107,5 +107,6 @@ See [Phase 6](PHASE6.md) for fitting limits, measurement units and a reproducibl
 ## Where AI fits
 
 - An assistant can propose operations and explain measured changes. Rust validates inputs, computes geometry and reports failures. A measured reduction in boundary edges can still close an intentional opening.
-- Image-to-3D generation is separate. Today Studio uses the local Hunyuan worker. A future backend should accept the same generation request, report progress and cancellation, and normalize its result to an editable mesh with explicit units, orientation, materials and texture coordinates. An assistant connection does not replace this backend.
+- Start Studio via `studio.ps1` or the installer to use the bundled Skeuos executable. **AI tools** provides a command and argument list for your client. Studio does not include an account, a model or a chat connection. A cloud client can use these tools on the same machine and send selected inputs to its provider.
+- Asking for an editable recipe lets you switch assistants while keeping the model. A reference helps an assistant compare and revise supported shapes. Automatic single-image reconstruction is unavailable.
 - The local protocol was exercised with the MCP TypeScript SDK client. No individual provider account, remote service or model was used for the test. The adapter follows [MCP tools](https://modelcontextprotocol.io/specification/2025-11-25/server/tools) and [stdio transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports).

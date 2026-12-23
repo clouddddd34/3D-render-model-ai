@@ -163,6 +163,20 @@ pub fn inspect_glb(bytes: &[u8]) -> Check<MeshReport> {
     Ok(read(bytes)?.report)
 }
 
+/// Studio copies a single file into its library. Never follow linked resources.
+pub fn inspect_embedded_glb(bytes: &[u8]) -> Check<MeshReport> {
+    let analysis = read(bytes)?;
+    for key in ["buffers", "images"] {
+        if let Some(items) = analysis.doc.get(key) {
+            let items = items.as_array().ok_or("Invalid GLB resource list")?;
+            if items.iter().any(|item| item.get("uri").is_some()) {
+                return Err("Embed all buffers and images in the GLB binary chunk");
+            }
+        }
+    }
+    Ok(analysis.report)
+}
+
 fn read(bytes: &[u8]) -> Check<Analysis<'_>> {
     if !bytes.starts_with(b"glTF") || word(bytes, 4)? != 2 || word(bytes, 8)? != bytes.len() {
         return Err("Invalid GLB header");

@@ -3,7 +3,7 @@ name = "creator3d-studio"
 version = "0.1.0"
 edition = "2024"
 license-file = "../LICENSE"
-description = "Windows desktop studio for local image-to-3D generation and editing with Skeuos"
+description = "Windows desktop studio for AI-assisted modeling and editing with Skeuos"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

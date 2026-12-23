@@ -25,10 +25,6 @@ pub struct Checkpoint {
 pub struct Weights(HashMap<String, Tensor>);
 
 impl Checkpoint {
-    pub fn open(path: &Path) -> Result<Self> {
-        Self::open_sized(path, 3822584202)
-    }
-
     pub fn open_sized(path: &Path, expected_bytes: u64) -> Result<Self> {
         let mut file = File::open(path)?;
         ensure!(

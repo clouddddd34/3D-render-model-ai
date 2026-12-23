@@ -163,24 +163,15 @@ strong { font-weight: 600; }
   border-radius: 3px;
   font: inherit;
 }
-.model-engine { margin: 12px 0 8px; }
-.generation-settings { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 8px; margin-bottom: 10px; }
-.generation-settings label { color: var(--secondary); font-size: 12px; }
-.generation-settings select, .generation-settings input { display: block; width: 100%; margin-top: 4px; font: inherit; color: var(--foreground); }
-.generation-settings input { height: 28px; padding: 4px 6px; border: 1px solid var(--divider); border-radius: 3px; background: var(--control); }
-.generation-settings input[aria-invalid=true] { border-color: var(--error); }
-.quality-hint, .seed-error { font-size: 12px; margin-bottom: 8px; color: var(--secondary); }
-.seed-error { color: var(--error); }
-.refine-generation { font-size: 12px; display: flex; gap: 6px; align-items: center; margin-bottom: 10px; }
-.refine-generation input { margin: 0; accent-color: var(--accent); }
+.skeuos-actions { display: grid; gap: 6px; margin: 12px 0 8px; }
 .full-width { width: 100%; }
-.field-hint, .filename, .model-engine, .generation-stage, .library-empty {
+.field-hint, .filename, .editor-stage, .library-empty {
   color: var(--secondary);
   font-size: 12px;
 }
 .field-hint { margin-top: 4px; }
-.generation-progress { margin-top: 8px; }
-.generation-stage { display: flex; justify-content: space-between; gap: 8px; }
+.editor-progress { margin-top: 8px; }
+.editor-stage { display: flex; justify-content: space-between; gap: 8px; }
 .indeterminate { height: 4px; margin-top: 4px; background: var(--divider); overflow: hidden; }
 .indeterminate span {
   display: block;
@@ -439,6 +430,10 @@ strong { font-weight: 600; }
 .head-options .face-tools button { flex:1 0 auto; padding-inline:4px; font-size:12px; }
 .head-options input[type=color] { height:26px; padding:1px; cursor:pointer; }
 .head-options span { text-transform:none; }
+.hair-colors { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.hair-dialog .expression-layout > .head-options { gap:10px; }
+.hair-dialog .face-tools input[type=range] { max-width:260px; }
+.hair-dialog button[aria-pressed=true] { background:var(--accent); color:var(--accent-text); }
 .cel-controls { padding: 8px 0; border-top: 1px solid var(--divider); }
 .cel-controls span { text-transform:none; }
 .expression-layout { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 14px; align-items: center; }

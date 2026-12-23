@@ -1,6 +1,6 @@
 # Phase 6 preview · Edit one region
 
-The region editor uses the existing mesh. It runs on the CPU without a generator, GPU inference, API key or assistant session. Initial image-to-3D generation still uses one image and the existing worker.
+The region editor uses the existing mesh. It runs on the CPU without a generator, GPU inference, API key or assistant session.
 
 ## Phase 6.5 · Local hair and surface passes
 
@@ -47,7 +47,7 @@ All four new variants retained every UV coordinate and the embedded texture byte
 | Fit outlines | Choose matching individual images. Pair a front or rear with at least one side. | Adjusts outer profiles along X and Z. |
 | Fit turnaround sheet | Choose one image with three separate figures in a row, front, left-facing profile, rear. | Requires blank gaps and a transparent or uniform background. |
 
-Use the reference sheet only inside the region editor. A sheet passed to **Generate** may create three bodies. For individual images, +X faces left and −X faces right. Check the front filename if an image was already loaded in Studio.
+Use the turnaround sheet option for a single row of three views. For individual images, +X faces left and −X faces right. Check the front filename if an image was already loaded in Studio.
 
 ## What the numbers mean
 

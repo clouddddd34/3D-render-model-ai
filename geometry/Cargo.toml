@@ -3,7 +3,7 @@ name = "skeuos"
 version = "0.1.0"
 edition = "2024"
 license-file = "../LICENSE"
-description = "CPU mesh inspection, repair and texture refinement for Creator3D Studio"
+description = "CPU modeling, mesh editing and MCP tools for AI assistants and Creator3D Studio"
 publish = false
 
 [dependencies]

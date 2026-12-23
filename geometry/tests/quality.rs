@@ -56,6 +56,19 @@ fn encode(doc: &Value, bin: &[u8]) -> Vec<u8> {
     bytes
 }
 #[test]
+fn studio_requires_embedded_resources_even_when_geometry_is_readable() {
+    let (doc, bin) = fixture();
+    assert!(skeuos::inspect_embedded_glb(&encode(&doc, &bin)).is_ok());
+    for key in ["images", "buffers"] {
+        let mut linked = doc.clone();
+        linked[key][0]["uri"] = json!("external.bin");
+        let bytes = encode(&linked, &bin);
+        assert!(inspect_glb(&bytes).is_ok());
+        assert!(skeuos::inspect_embedded_glb(&bytes).is_err());
+    }
+}
+
+#[test]
 fn seam_preserved_and_preview_deterministic() {
     let (doc, bin) = fixture();
     let original = encode(&doc, &bin);

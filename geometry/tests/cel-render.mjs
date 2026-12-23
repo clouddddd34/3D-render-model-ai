@@ -28,7 +28,7 @@ try {
   const result = dump.match(/<pre>(.*?)<\/pre>/s)?.[1]
   if (!result?.startsWith('data:image/png;base64,')) throw Error(result || 'WebGL test did not complete: '+dump.slice(-150))
   writeFileSync(output, Buffer.from(result.split(',')[1], 'base64'), { flag: 'wx' })
-  console.log('Verified material fallback, lighting, outlines, blink and turn in', output)
+  console.log('Verified material fallback, lighting, outlines, blink and turn. Wrote', output)
 } finally {
   rmSync(dir, { recursive: true, force: true, maxRetries: 5 })
 }

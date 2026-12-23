@@ -175,7 +175,7 @@ export function Modeling({ initial, selected, close, saved, choose, loaded }: {
   return <dialog ref={dialog} className="cleanup-preview region-editor modeling" aria-labelledby="modeling-heading"
     onCancel={e => { e.preventDefault(); if (pending !== 'Saving…') close(); }}>
     <header className="repair-controls">
-      <h2 id="modeling-heading"><Box size={16}/> Skeuos modeling · 8</h2>
+      <h2 id="modeling-heading"><Box size={16}/> Skeuos modeling</h2>
       <button disabled={busy || dirty || !preview} aria-pressed={fitting} onClick={() => setFitting(!fitting)}>{fitting ? 'Back to modeling' : 'Fit to references'}</button>
       {!fitting && <>
       {preview?.before && <>

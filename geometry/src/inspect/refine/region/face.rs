@@ -4,7 +4,9 @@ use super::*;
 use crate::checksum;
 use std::io::Cursor;
 mod cel;
+mod hair;
 pub use cel::Cel;
+pub use hair::Hair;
 #[cfg(test)]
 mod gallery;
 mod sculpt;

@@ -49,10 +49,10 @@ export function AssistantSetup({ selected, reference, choose, close }: {
   return <dialog className="cleanup-preview ai-setup" ref={dialog} aria-labelledby="ai-title"
     onCancel={e => { e.preventDefault(); close(); }}>
     <header className="repair-controls">
-      <h2 id="ai-title">Skeuos AI tools · 8</h2>
+      <h2 id="ai-title">Skeuos AI tools</h2>
       <button aria-label="Close" onClick={close}><X size={14}/></button>
     </header>
-    <p>Choose what a vision assistant can see through MCP. You can start from the images alone.</p>
+    <p>Use an MCP assistant to design a model from a prompt or references. Paste the returned recipe into Model with Skeuos → Recipe JSON to preview it before saving.</p>
     <div className="ai-options">
       <select aria-label="Reference view" disabled={busy} value={slot} onChange={e => setSlot(e.target.value as Slot)}>
         {Object.entries(labels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
@@ -79,6 +79,9 @@ export function AssistantSetup({ selected, reference, choose, close }: {
     <textarea ref={text} readOnly aria-label="MCP command and arguments" value={config} onFocus={e => e.target.select()}/>
     <p className="ai-warning">Keep local file paths private. A connected cloud assistant may send shared images, renders and measurements to its provider.</p>
     {entries.length > 0 && <p>Try “Use view_references, {include ? 'start from GLB revision 0' : 'make a draft using design_assembly'}, then call start_iteration with a plan and a budget of {limit}. Inspect overlays after each iteration_step. Stop when nextStep is null. Return the retained recipe and checksum for Studio.”</p>}
+    {!entries.length && <p>{include
+      ? 'Try “Inspect the selected mesh and review its views. Suggest a small edit and return the previewed recipe.”'
+      : 'Try “Use design_assembly to build a 60 mm wide phone stand. Review the views and return the full recipe JSON for Studio.”'}</p>}
     {(error || busy) && <p role="status">{busy ? 'Checking image locally…' : error}</p>}
     <footer>
       <button onClick={close}>Done</button>

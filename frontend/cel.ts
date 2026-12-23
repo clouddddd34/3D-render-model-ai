@@ -74,6 +74,8 @@ const fragmentShader = `
   uniform float softness;
   uniform vec2 atlasSize;
   uniform vec2 iris;
+  uniform vec2 hair;
+  uniform vec3 hairTint;
   varying vec3 vShade;
   varying vec3 vSurface;
   varying vec3 vLocal;
@@ -102,10 +104,17 @@ const fragmentShader = `
       color += face * bridge * 0.055 * smoothstep(0.90, 0.99, dot(surface, keyLight));
       float rim = smoothstep(0.63, 0.96, 1.0 - abs(n.z)) * smoothstep(-0.2, 0.55, d);
       color += vec3(0.15, 0.11, 0.105) * rim;
-      // The last two 224px charts of an illustrated rig are its eye
-      // panels. Local UVs travel with gaze and vanish under a closed lid.
-      vec2 texel = vAtlas * atlasSize - vec2(0., atlasSize.y - 448.);
-      if (iris.x > 0. && texel.y >= 0. && texel.x < 448.) {
+      // Hair is appended below the two optional 224px eye charts.
+      vec2 texel = vAtlas * atlasSize - vec2(0., hair.x - 448.);
+      if (texel.y >= 448. && hair.x < atlasSize.y) {
+        float t = (texel.y - 460.) / 296.;
+        float u = (mod(texel.x, 64.) - 32.) / 27.;
+        vec3 halfVector = normalize(keyLight + vec3(0.,0.,1.));
+        float arc = t - 0.46 - 0.16 * dot(surface, halfVector) + 0.04 * u*u;
+        float streak = (1. - smoothstep(0.008, 0.049, abs(arc))) * smoothstep(0.25, 0.92, dot(surface, halfVector));
+        color = albedo * mix(vec3(0.48,0.45,0.58),vec3(1.08),lit);
+        if (texel.x < 448.) color = mix(color,hairTint,streak * hair.y * 0.48);
+      } else if (iris.x > 0. && texel.y >= 0. && texel.x < 448.) {
         vec2 q = (vec2(texel.x, mod(texel.y, 224.)) - vec2(224., 94.)) / 420.;
         q.x -= texel.y < 224. ? 0.012 : -0.012;
         vec2 eye = (q - vec2(0., 0.024)) / (iris.x * vec2(0.203, 0.215));
@@ -121,7 +130,7 @@ const fragmentShader = `
 `;
 
 export function celPass(mesh: T.SkinnedMesh, source: T.MeshStandardMaterial) {
-  const { faceCenter, eyeSpacing, eyeStyle } = mesh.userData;
+  const { faceCenter, eyeSpacing, eyeStyle, hairStart, hairStyle } = mesh.userData;
   const map = source.map!;
   const image = map.image as { width: number; height: number };
   const uniforms = {
@@ -130,6 +139,8 @@ export function celPass(mesh: T.SkinnedMesh, source: T.MeshStandardMaterial) {
     keyLight: { value: new T.Vector3() }, edge: { value: 0 }, softness: { value: 0 },
     widthPx: { value: 0 }, screenSize: { value: new T.Vector2(1, 1) },
     atlasSize: { value: new T.Vector2(image.width, image.height) },
+    hair: { value: new T.Vector2(hairStart?.[2] ?? image.height, hairStyle?.shine ?? 0) },
+    hairTint: { value: new T.Color().fromArray(hairStyle?.highlight ?? [255,255,255]).multiplyScalar(1/255).convertSRGBToLinear() },
     iris: { value: new T.Vector2(
       Number.isFinite(eyeStyle?.size) ? eyeStyle.size : 0,
       Number.isFinite(eyeStyle?.shine) ? eyeStyle.shine : 0,

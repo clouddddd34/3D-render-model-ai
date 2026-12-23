@@ -3,7 +3,7 @@
   "version":"0.1.0",
   "private":true,
   "license":"SEE LICENSE IN LICENSE",
-  "description":"Windows studio for local image-to-3D generation, mesh repair and texture refinement with Skeuos.",
+  "description":"Windows studio for AI-assisted modeling, mesh repair and character editing with Skeuos.",
   "type":"module",
   "scripts":{"dev":"vite --host 127.0.0.1 --port 1420 --strictPort","build":"tsc --noEmit && vite build","tauri":"tauri"},
   "dependencies":{"@tauri-apps/api":"~2.12.5","@tauri-apps/plugin-dialog":"~2.8.4","lucide-react":"^0.577.0","react":"^19","react-dom":"^19","three":"^0.183.0"},

@@ -44,6 +44,29 @@ pub(super) fn compare(
     );
     assert_eq!(metadata, rig.doc);
     fs::write(dir.join("cel.glb"), &styled).unwrap();
+    let mist: Hair =
+        serde_json::from_str(include_str!("../../../../../../examples/hair.json")).unwrap();
+    let plum: Hair =
+        serde_json::from_str(include_str!("../../../../../../examples/plum.json")).unwrap();
+    let (style_hair, alternate) = if ch.warm { (mist, plum) } else { (plum, mist) };
+    let with_hair = style_hair.apply(&styled).unwrap();
+    let other = alternate.apply(&styled).unwrap();
+    // Editing an existing style must reproduce the same file as applying it
+    // to the source directly, without accumulating texture rows or locks.
+    assert!(style_hair.apply(&other).unwrap() == with_hair);
+    let edited = read(&with_hair).unwrap();
+    assert_eq!(&edited.points[..rig.points.len()], rig.points.as_slice());
+    assert_eq!(&edited.faces[..rig.faces.len()], rig.faces.as_slice());
+    assert_eq!(edited.doc["animations"], rig.doc["animations"]);
+    assert_eq!(edited.doc["skins"], rig.doc["skins"]);
+    assert_eq!(edited.doc["meshes"][0]["extras"]["skeuosCel"], json!(cel));
+    for i in 5..rig.doc["bufferViews"].as_array().unwrap().len() {
+        assert!(
+            view(&edited.doc["bufferViews"][i], edited.bin).unwrap()
+                == view(&rig.doc["bufferViews"][i], rig.bin).unwrap()
+        );
+    }
+    fs::write(dir.join("hair.glb"), &with_hair).unwrap();
     let extras = &rig.doc["meshes"][0]["extras"];
     assert_eq!(extras["eyeStyle"], json!(style));
     assert_eq!(rig.faces, original.faces);
@@ -58,6 +81,28 @@ pub(super) fn compare(
         span: 0.91 * ch.spacing * 2.25,
     };
     let mut sheet = RgbImage::new(384 * 3, 208);
+    for turn in [-30., 0., 30.] {
+        for amount in [0., 1.] {
+            let coverage = |model: &Analysis| {
+                let points = rotated(model, turn, &[(2, 1.), (0, amount), (1, amount)], [0., 0.]);
+                let hits = raster(model, &points, &frame, Camera::Front, None).unwrap();
+                [0, 1].map(|i| {
+                    let [a, b] = panels[i];
+                    hits.iter().filter(|h| (a..b).contains(&h.face)).count()
+                })
+            };
+            let before = coverage(&rig);
+            let after = coverage(&edited);
+            println!("Hair yaw {turn} blink {amount} panel pixels {before:?} -> {after:?}");
+            if amount == 1. {
+                assert_eq!(after, [0, 0]);
+            } else {
+                for i in 0..2 {
+                    assert!(before[i] > 0 && after[i] * 10 >= before[i] * 8);
+                }
+            }
+        }
+    }
     for (col, (model, angle, weights)) in [
         (original, 0., vec![]),
         (&rig, 0., vec![]),

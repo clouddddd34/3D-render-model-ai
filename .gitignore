@@ -1,8 +1,10 @@
 /target/
+/image-editor/target/
 /models/
 /output/
 /node_modules/
 /dist/
 /src-tauri/target/
+/image-editor/target/
 /src-tauri/binaries/
 /src-tauri/gen/

@@ -1,4 +1,4 @@
-# Phases 9.3e–9.3h · Anime face study
+# Phases 9.3e–9.3i · Anime face study
 
 **Start with the distance from the eyes to the chin.** The reference has a short, tapered lower face, a restrained mouth and a strong upper lash line. The original sculpt added depth to the lips and nose while keeping the front outline fixed. [Head shape in Studio](PHASE9.md#phase-93f--head-shape-and-profile) now lets a creator change proportions and add a profile drawing.
 
@@ -134,6 +134,23 @@ The light sweep showed two problems. A single broad band of light across the che
 
 The [WebGL comparison](tests/cel-view.js) renders a saved rig with the Studio shader. It changes each lighting control independently, then checks the head turn and a partial and full blink. Switching back to the original material must reproduce the first frame. The test measures pixel changes. Review the nose, brow and far eye visually at several head angles. A visible change alone cannot establish likeness.
 
-The samples still have painted hair. The shader cannot cast a lock's shadow across the brow or recover a missing silhouette. [Reproduce the lighting test](PHASE9.md#reproduce-the-cel-preview).
+The lighting samples use painted hair. The shader cannot cast a lock's shadow across the brow or recover a missing silhouette. [Reproduce the lighting test](PHASE9.md#reproduce-the-cel-preview).
 
-Next experiments include hair (9.3i), expressive corrections (9.3j), physics and VRM (9.3k), then independent likeness review (9.3l). See the [broader roadmap](../ROADMAP.md#phase-9-in-progress).
+## Phase 9.3i · Keep the eyes readable
+
+![Tide with short Plum locks from three angles and three lighting conditions](../docs/characters/tide-hair.png)
+
+A front view alone missed a problem with the short cut. A lock beside Tide's cheek hid 409 of 1,892 visible eye-panel pixels in a −30° view. Moving both inner locks outward at eye level kept the tips close to the cheeks. The [gallery test](src/inspect/refine/region/face/gallery/eye_study.rs) now compares visible pixels with and without hair at −30°, 0° and +30° with the brows raised. It checks that each open eye keeps at least 80% of its visible area on these examples and that neither panel shows at full blink. The measurement covers the eye openings. Check the painted brow and the silhouette by eye.
+
+After the adjustment, visible eye-panel counts matched the original rigs at all three angles. Each pair below gives the left and right eye counts in front-view order, in a 384 × 384 orthographic crop. Closed eyes showed zero panel pixels throughout.
+
+| Character and cut | −30° | Front | +30° |
+| --- | ---: | ---: | ---: |
+| Ember · Mist | 1,032 / 1,920 | 1,934 / 1,934 | 1,923 / 1,032 |
+| Tide · Plum | 1,215 / 1,892 | 1,918 / 1,918 | 1,893 / 1,215 |
+
+The [hair generator](src/inspect/refine/region/face/hair.rs) estimates the crown, head width and depth from the original rig using the eye spacing for scale. The cap supports two staggered layers of back locks, longer cheek pieces, seven bangs, fine outer strands and a crown curl. Each guide carries flattened cross sections that taper and twist toward its tip. Painted streaks survive ordinary GLB playback. The Cel shader adds a reflection that responds to the surface normal and light direction.
+
+An existing painted hairline may remain visible between the locks, especially on a source that already has voluminous hair. The fit assumes a level head and the geometry follows the head as one rigid style. [Try both cuts and reproduce the test](PHASE9.md#phase-93i--editable-hair).
+
+Next experiments include expressive corrections (9.3j), physics and VRM (9.3k), then independent likeness review (9.3l). See the [broader roadmap](../ROADMAP.md#phase-9-in-progress).

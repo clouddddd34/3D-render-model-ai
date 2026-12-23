@@ -1,20 +1,19 @@
-param([switch]$Build)
+param([switch]$Build, [switch]$Gnu)
 $ErrorActionPreference = 'Stop'
-$engineDir = Join-Path $env:LOCALAPPDATA 'Creator3D'
-$env:LIBTORCH = Join-Path $engineDir 'libtorch'
-$env:Path = "$env:LIBTORCH\lib;$env:USERPROFILE\.cargo\bin;$env:Path"
-if (!(Test-Path -LiteralPath "$env:LIBTORCH\lib\torch_cuda.dll")) { throw 'Run setup.ps1 first.' }
-$vswhere = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Microsoft Visual Studio\Installer\vswhere.exe'
-$vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-if (!$vs) { throw 'Install the MSVC x64 C++ toolchain in Visual Studio.' }
-& (Join-Path $vs 'Common7\Tools\Launch-VsDevShell.ps1') -Arch amd64 -HostArch amd64 -SkipAutomaticLocation | Out-Null
+. "$PSScriptRoot\toolchain.ps1" -Gnu:$Gnu
 Push-Location $PSScriptRoot
 try {
-    cargo build --offline --locked --jobs 2 --bin creator3d
-    if ($LASTEXITCODE) { exit $LASTEXITCODE }
+    $triple = $env:RUSTUP_TOOLCHAIN.Substring('stable-'.Length)
+    cargo build --locked --release --manifest-path geometry/Cargo.toml --target-dir geometry/target --bin skeuos
+    if ($LASTEXITCODE) { throw 'Skeuos build failed.' }
     New-Item -ItemType Directory -Force 'src-tauri\binaries' | Out-Null
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'target\debug\creator3d.exe') -Destination 'src-tauri\binaries\creator3d-x86_64-pc-windows-msvc.exe' -Force
-    if ($Build) { npm.cmd run tauri -- build --ci } else { npm.cmd run tauri -- dev --no-watch }
+    Copy-Item -LiteralPath 'geometry\target\release\skeuos.exe' -Destination "src-tauri\binaries\skeuos-$triple.exe" -Force
+    $config = 'src-tauri/tauri.skeuos.conf.json'
+    if ($Build) {
+        npm.cmd run tauri -- build --ci --config $config
+    } else {
+        npm.cmd run tauri -- dev --no-watch --config $config
+    }
     exit $LASTEXITCODE
 } finally {
     Pop-Location

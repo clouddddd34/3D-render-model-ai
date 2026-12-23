@@ -10,7 +10,8 @@ async function render() {
   const { scene } = await new GLTFLoader().parseAsync(bytes.buffer, '')
   const mesh = scene.children.find(node => node.isSkinnedMesh)
   const { faceCenter, eyeSpacing, skeuosCel } = mesh.userData
-  const style = readCel(skeuosCel)
+  const hair = mesh.userData.hairStyle
+  const style = readCel(skeuosCel ?? (hair ? defaultCel : null))
   if (!style || readCel({ ...style, light: Infinity })) throw Error('Invalid lighting settings')
   const width = 384, height = 352
   const renderer = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true })
@@ -22,8 +23,13 @@ async function render() {
   renderer.setClearColor(0xe5dfeb)
   addLighting(scene)
   const target = new T.Vector3(...faceCenter)
+  if (hair) {
+    mesh.geometry.computeBoundingBox()
+    target.y = (mesh.geometry.boundingBox.max.y + target.y - 1.75 * eyeSpacing) / 2
+  }
   const camera = new T.PerspectiveCamera(24, width/height, 0.01, 20)
-  camera.position.copy(target).z += eyeSpacing * 6.55
+  camera.position.copy(target).z += hair ? Math.max(10.45 * eyeSpacing,
+    (mesh.geometry.boundingBox.max.y - target.y) * 5.15) : 6.55 * eyeSpacing
   camera.lookAt(target)
   const sheet = document.createElement('canvas')
   sheet.width = width * 3
@@ -35,7 +41,11 @@ async function render() {
   function draw(slot, settings, turn = 0, blink = 0) {
     mesh.material = settings ? pass.fill : original
     pass.update(settings)
-    mesh.skeleton.getBoneByName('head').rotation.y = T.MathUtils.degToRad(turn)
+    // For profile and rear inspection, rotate the whole character instead
+    // of twisting the neck through an impossible pose.
+    const orbit = Math.abs(turn) > 45
+    scene.rotation.y = T.MathUtils.degToRad(orbit ? turn : 0)
+    mesh.skeleton.getBoneByName('head').rotation.y = T.MathUtils.degToRad(orbit ? 0 : turn)
     mesh.morphTargetInfluences.fill(0)
     for (const name of ['blinkLeft','blinkRight']) mesh.morphTargetInfluences[mesh.morphTargetDictionary[name]] = blink
     renderer.render(scene, camera)
@@ -64,6 +74,11 @@ async function render() {
   if (changed(open, half) < 120 || changed(half, shut) < 120) throw Error('Blink did not move')
   if (changed(open, preset) < 3000) throw Error('Head turn did not move')
   if (changed(material, draw(0))) throw Error('Material changed after toggling Cel')
+  if (hair) {
+    draw(3,style,-30)
+    draw(4,style,-68)
+    draw(5,style,165)
+  }
   pass.dispose()
   renderer.dispose()
   return sheet.toDataURL()

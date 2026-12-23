@@ -8,6 +8,8 @@ Research snapshot • 23 December 2026 • Windows desktop • Independent Rust 
 
 ## Phase 9 implementation and acceptance
 
+[Phase 9.3i](PHASE9.md#phase-93i--editable-hair) builds a scalp and tapered hair from a saved expression rig. Check closed surfaces, eye visibility, head binding and repeatable edits on Ember and Tide. Hair physics and removal of existing painted hair remain open.
+
 [Phase 9.3h](PHASE9.md#phase-93h--cel-lighting-and-outlines) adds live Cel shading and silhouette outlines. Skeuos checks the preset and preserves the binary data. The [WebGL comparison](tests/cel-view.js) checks each control, a turning blink and restoration of the standard material.
 
 [Phase 9.3g](PHASE9.md#phase-93g--illustrated-eyes) adds illustrated eye surfaces to expression rigs. The gallery compares the source and illustrated treatments, then checks that visible panel area shrinks through five blink positions at three angles and reaches zero at closure for either horizontal gaze.
@@ -65,7 +67,7 @@ The baseline counts byte-identical positions beyond the first and hashes the fir
 
 **Fit matters.** The [example](examples/collar.json) specifies a 16 mm bore. With 96 segments the theoretical centered clearance diameter is 16 × cos(π/96), or 15.99143 mm. That 0.00857 mm difference comes from tessellation alone. Choose segment counts from an allowed diameter error and measure the exported mesh. Keep manufacturing allowances separate.
 
-**Texture quality has two causes.** [The generator](../src/export.rs) estimates hidden colors from the foreground edge. Test edit preservation against the original GLB. Improving the unseen side of a single image requires a separate generation or multi-view effort.
+**Texture preservation.** Compare each edit with the original GLB. When a single view lacks rear details, ask for a matching view and measure projection quality independently.
 
 ## Delivery sequence
 
@@ -89,7 +91,7 @@ Phase 2 adds through-mesh edge markers, opt-in small-hole filling, splitting sel
 2. Attach a separate base node under the selected model. Preview contact in front, side and underside views. Allow manual vertical adjustment for outlier geometry. Mark this as an assembly. Only the named contact receives a tolerance.
 3. Use a Tauri background task and the existing commit_asset path. Save model.glb plus a versioned recipe containing source asset ID and digest, stable node IDs, units, transforms, dimensions and edit history. Preview in memory. Apply creates a revision. Cancel discards it. Exported GLBs must open independently.
 
-**Pass when** a 100 mm character on a 60 mm diameter, 5 mm high base measures 105 mm overall with zero gap in a controlled fixture. Verify within 0.01 mm. Reopen, resize and undo. Compare source texture hashes, UVs and material bindings, inspect the three views, and require zero errors from the [Khronos validator](https://github.com/KhronosGroup/glTF-Validator). Run with the CUDA worker stopped.
+**Pass when** a 100 mm character on a 60 mm diameter, 5 mm high base measures 105 mm overall with zero gap in a controlled fixture. Verify within 0.01 mm. Reopen, resize and undo. Compare source texture hashes, UVs and material bindings, inspect the three views, and require zero errors from the [Khronos validator](https://github.com/KhronosGroup/glTF-Validator).
 
 ### P2 — Local edits and robust geometry
 
@@ -105,6 +107,6 @@ Start with a typed form and deterministic commands. Later connect an offline lan
 
 ## Performance and scope
 
-Benchmark the three fixtures on the target laptop. Record cold start separately, then 30 warm previews per asset, median and p95 latency, peak process memory and output size. Initial target for updating only a base transform is p95 under 100 ms from input to visible frame. Measure before committing to a performance claim. Keep generation on its existing GPU queue and editing on CPU workers. Viewport rendering can still use the GPU.
+Benchmark the three fixtures on the target laptop. Record cold start separately, then 30 warm previews per asset, median and p95 latency, peak process memory and output size. Initial target for updating only a base transform is p95 under 100 ms from input to visible frame. Measure before committing to a performance claim. Keep modeling on CPU workers. Viewport rendering can still use the GPU.
 
 The [local MCP preview](ASSISTANTS.md) now covers read-only tools for one selected GLB. Defer full CAD exchange, print certification, an HTTP service and browser deployment until a desktop workflow needs them. The first release succeeds when a user can reliably edit and reopen a textured assembly.

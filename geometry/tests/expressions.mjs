@@ -74,7 +74,23 @@ export function checkExpressions(mesh, scene, animations) {
   assert.ok(g.morphTargetsRelative)
   const head = mesh.skeleton.getBoneByName('head')
   const relevant = []
-  for (let i = 0; i < ix.length; i += 3) {
+  // Only the original facial surface belongs to the crossing test. Layered
+  // locks intentionally overlap the scalp and are checked separately below.
+  const [bodyVertices,bodyTriangles] = mesh.userData.hairStart ?? [position.count,ix.length/3]
+  if (mesh.userData.hairStyle) {
+    assert.ok(bodyVertices < position.count && bodyTriangles < ix.length/3)
+    const headId = mesh.skeleton.bones.indexOf(head)
+    for (let i=bodyVertices;i<position.count;i++) {
+      assert.equal(g.attributes.skinIndex.getX(i), headId)
+      assert.equal(g.attributes.skinWeight.getX(i), 1)
+      for (const a of [...g.morphAttributes.position,...g.morphAttributes.normal]) {
+        assert.ok(a.getX(i)===0 && a.getY(i)===0 && a.getZ(i)===0)
+      }
+    }
+    assert.ok(ix.subarray(3*bodyTriangles).every(i=>i>=bodyVertices && i<position.count))
+    console.log('Rigid hair',position.count-bodyVertices,'vertices')
+  }
+  for (let i = 0; i < 3*bodyTriangles; i += 3) {
     const j = ix[i]
     if (position.getY(j) > 0.675 && position.getY(j) < 0.875 &&
         position.getZ(j) > 0.073 && Math.abs(position.getX(j)) < 0.12) relevant.push(i)
@@ -113,6 +129,15 @@ export function checkExpressions(mesh, scene, animations) {
   }
   head.rotation.y = 0.42
   scene.updateMatrixWorld(true)
+  if (mesh.userData.hairStyle) {
+    const joint = mesh.skeleton.bones.indexOf(head)
+    for (let i=bodyVertices;i<position.count;i++) {
+      const target = rest.fromBufferAttribute(position,i).applyMatrix4(mesh.bindMatrix)
+        .applyMatrix4(mesh.skeleton.boneInverses[joint]).applyMatrix4(head.matrixWorld)
+        .applyMatrix4(mesh.bindMatrixInverse)
+      assert.ok(mesh.getVertexPosition(i,actual).distanceTo(target)<1e-6,'Hair lost contact during turn')
+    }
+  }
   checkLidContact(mesh, 0)
   checkLidContact(mesh, 1)
   for (const [lo, hi] of mesh.userData.facePanelTriangles.slice(0,2)) {

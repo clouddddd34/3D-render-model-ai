@@ -4,6 +4,8 @@ Skeuos is the shared Rust geometry engine in Creator3D Studio. The crate and exe
 
 ## Phase 9 character tools
 
+[Build or revise a hairstyle](PHASE9.md#phase-93i--editable-hair) on a saved expression rig. The `hair-style` command and Studio share the scalp fit, swept locks, editable bangs and texture settings.
+
 [Relight an expression rig](PHASE9.md#phase-93h--cel-lighting-and-outlines) with the Cel controls in Studio or the `cel-style` CLI command. The preset travels with the GLB. The standard textured material remains available to other viewers.
 
 [Review face proportions and eyelid closure from five angles](ANIME_FACE.md) with the offline comparison included in the CPU gallery.
@@ -16,7 +18,7 @@ Skeuos is the shared Rust geometry engine in Creator3D Studio. The crate and exe
 
 ![Tide at rest, winking and forming a rounded vowel](../docs/characters/tide.png)
 
-**Try it without an image generator.** [Build the character gallery](PHASE9.md#run-the-character-gallery) to produce two models, their source textures and guides, rigged GLBs and comparison renders. [Edit the timed mouth poses](PHASE9.md#write-a-speech-clip) to change the exported animation.
+**Try the CPU demo.** [Build the character gallery](PHASE9.md#run-the-character-gallery) to produce two models, their source textures and guides, rigged GLBs and comparison renders. [Edit the timed mouth poses](PHASE9.md#write-a-speech-clip) to change the exported animation.
 
 ## Phase 8 iterative creation
 
@@ -87,7 +89,7 @@ All checks operate on mesh-local positions. Coincident separate surfaces can be 
 
 ## Design research
 
-Our review on 23 December 2026 informed the decision to separate precise, repeatable modeling operations from prompt interpretation. The image generator produces textured assets. The procedural path builds dimensioned parts from editable parameters, offline and without LibTorch.
+Our review on 23 December 2026 informed the decision to separate precise, repeatable modeling operations from prompt interpretation. The assistant proposes editable recipes. Skeuos constructs the geometry and checks the result on CPU.
 
 ### What we verified
 
@@ -110,7 +112,7 @@ The largest technical risk is cutting arbitrary imported meshes. In core/src/boo
 
 - The Windows x64 ZIP SHA-256 digest `e3219806d314595138a8cba5ab9cbee6c8dc3f2d212ceaa5bbff75808eb30eea` matched GitHub release metadata. The archive contained sculta.exe and sculta-mcp.exe.
 - REA identified a Windows x64 CLI. Binary dependencies and source equivalence remain unverified. The review only confirmed the presence of the MCP executable.
-- Unresolved questions include robustness on our Hunyuan output, speed relative to Blender, and feature parity. No line-by-line audit, security assessment or full upstream test run.
+- Unresolved questions include robustness on legacy Studio assets, speed relative to Blender, and feature parity. No line-by-line audit, security assessment or full upstream test run.
 
 [Upstream manifest](https://github.com/wrong-nebula/sculta/blob/v0.4.7/Cargo.toml) declares GPL-3.0-or-later. Redistributing a modified version requires addressing attribution, licensing and corresponding source under the [GPL](https://www.gnu.org/licenses/gpl-3.0.en.html#section5). This project uses a separately written algorithm and JSON format. No Sculta implementation, assets or binaries are included. This was source-informed research, not a formal clean-room process.
 

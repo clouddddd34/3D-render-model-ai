@@ -42,7 +42,6 @@ struct Design {
 #[derive(Clone, Serialize)]
 struct Progress {
     label: String,
-    percent: u8,
 }
 
 fn assets_dir(app: &AppHandle) -> StudioResult<PathBuf> {
@@ -178,54 +177,13 @@ fn export_model(
 }
 
 fn report_line(line: &str, channel: &Channel<Progress>) {
-    let (label, percent) = if line == "Reading instruction"
-        || line == "Encoding reference image"
-        || line.starts_with("Editing reference ")
-        || line == "Decoding edited image"
+    if matches!(
+        line,
+        "Reading instruction" | "Encoding reference image" | "Decoding edited image"
+    ) || line.starts_with("Editing reference ")
     {
-        (line.into(), 0)
-    } else if line.starts_with("Encoding image") {
-        ("Encoding image".into(), 12)
-    } else if let Some(step) = line.strip_prefix("Generating shape ") {
-        let n = step
-            .split('/')
-            .next()
-            .and_then(|s| s.parse::<u8>().ok())
-            .unwrap_or(1)
-            .min(5);
-        (format!("Generating shape · {step}"), 25 + n * 7)
-    } else if line == "Decoding shape" {
-        ("Decoding mesh".into(), 62)
-    } else if let Some(slice) = line.strip_prefix("Evaluating surface slice ") {
-        let percent = slice
-            .split_once('/')
-            .and_then(|(n, total)| {
-                Some(
-                    n.parse::<u32>()
-                        .ok()?
-                        .saturating_mul(28)
-                        .checked_div(total.parse().ok()?)?,
-                )
-            })
-            .unwrap_or(0);
-        ("Reconstructing surface".into(), 63 + percent.min(28) as u8)
-    } else if let Some(step) = line.strip_prefix("Refining surface ") {
-        let done = step
-            .split_once('/')
-            .and_then(|(n, total)| {
-                n.parse::<u32>()
-                    .ok()?
-                    .saturating_mul(14)
-                    .checked_div(total.parse().ok()?)
-            })
-            .unwrap_or(0);
-        ("Sampling fine details".into(), 77 + done.min(14) as u8)
-    } else if line.starts_with("Extracting mesh") {
-        ("Applying texture and exporting".into(), 94)
-    } else {
-        return;
-    };
-    let _ = channel.send(Progress { label, percent });
+        let _ = channel.send(Progress { label: line.into() });
+    }
 }
 
 fn engine_dir() -> StudioResult<PathBuf> {
@@ -235,16 +193,15 @@ fn engine_dir() -> StudioResult<PathBuf> {
         .join("Creator3D"))
 }
 
-fn generator_command(engine: &Path) -> StudioResult<Command> {
+fn editor_command(engine: &Path) -> StudioResult<Command> {
     let dlls = engine.join("libtorch/lib");
     if !dlls.join("torch_cuda.dll").is_file() {
         return Err(
-            "CUDA runtime files are missing. Run setup.ps1 from the project folder.".into(),
+            "CUDA runtime files are missing. Run setup.ps1 -ImageEditor from the project folder."
+                .into(),
         );
     }
-    let executable = std::env::current_exe()
-        .map_err(message)?
-        .with_file_name("creator3d.exe");
+    let executable = engine.join("editor/reference-editor.exe");
     let inherited = std::env::var_os("PATH").unwrap_or_default();
     let path = std::env::join_paths(std::iter::once(dlls).chain(std::env::split_paths(&inherited)))
         .map_err(message)?;
@@ -263,7 +220,7 @@ fn run_worker(command: &mut Command, channel: &Channel<Progress>) -> StudioResul
     command.stderr(stderr.try_clone().map_err(message)?);
     let mut child = command
         .spawn()
-        .map_err(|e| format!("Could not start the generator. {e}"))?;
+        .map_err(|e| format!("Could not start the image editor. {e}"))?;
     let stdout = child.stdout.take().expect("stdout configured as a pipe");
     for line in BufReader::new(stdout).lines().map_while(Result::ok) {
         report_line(&line, channel);
@@ -282,76 +239,39 @@ fn run_worker(command: &mut Command, channel: &Channel<Progress>) -> StudioResul
     Ok(())
 }
 
-#[derive(Clone, Copy, Deserialize, Default)]
-#[serde(rename_all = "lowercase")]
-enum MeshQuality {
-    #[default]
-    Standard,
-    High,
-    Ultra,
+fn import_glb(path: &Path, dir: &Path) -> StudioResult<Asset> {
+    if !path.is_absolute()
+        || !path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("glb"))
+    {
+        return Err("Choose a .glb file.".into());
+    }
+    let input = fs::File::open(path).map_err(message)?;
+    let name = path
+        .file_stem()
+        .ok_or("Missing model name")?
+        .to_string_lossy()
+        .into_owned();
+    fs::create_dir_all(dir).map_err(message)?;
+    let job = tempfile::tempdir_in(dir).map_err(message)?;
+    // Inspect the exact copy that will be saved, even if the source changes.
+    const MAX_BYTES: u64 = 64 * 1024 * 1024;
+    let mut output = fs::File::create(job.path().join("model.glb")).map_err(message)?;
+    let bytes = io::copy(&mut input.take(MAX_BYTES + 1), &mut output).map_err(message)?;
+    drop(output);
+    if bytes > MAX_BYTES {
+        return Err("Choose a GLB up to 64 MiB.".into());
+    }
+    commit_asset(job, dir, name)
 }
 
-impl MeshQuality {
-    fn argument(self) -> &'static str {
-        match self {
-            Self::Standard => "standard",
-            Self::High => "high",
-            Self::Ultra => "ultra",
-        }
-    }
-}
-
-fn run_generator(
-    app: &AppHandle,
-    source: String,
-    channel: Channel<Progress>,
-    refine_texture: bool,
-    quality: MeshQuality,
-    seed: u32,
-) -> StudioResult<Asset> {
-    let source = input_path(&source)?;
-    let engine = engine_dir()?;
-    let weights = engine.join("mini.safetensors");
-    if !weights.is_file() {
-        return Err("Model files are missing. Run setup.ps1 from the project folder.".into());
-    }
-    let dir = assets_dir(app)?;
-    fs::create_dir_all(&dir).map_err(message)?;
-    let job = tempfile::tempdir_in(&dir).map_err(message)?;
-    let output = job.path().join("model.glb");
-    run_worker(
-        generator_command(&engine)?
-            .args([source, &output])
-            .args(["--quality", quality.argument(), "--seed", &seed.to_string()])
-            .env("CREATOR3D_WEIGHTS", weights),
-        &channel,
-    )?;
-    if refine_texture {
-        let _ = channel.send(Progress {
-            label: "Skeuos · Refining texture on CPU".into(),
-            percent: 97,
-        });
-        let model = fs::read(&output).map_err(message)?;
-        // An optional texture pass must never discard successful inference.
-        if let Ok(reference) = read_image_bytes(source) {
-            let options = skeuos::RefineOptions {
-                texture: true,
-                surface: false,
-            };
-            if let Ok(refined) = skeuos::refine_glb(&model, options, Some(&reference)) {
-                fs::write(&output, refined).map_err(message)?;
-            }
-        }
-    }
-    commit_asset(
-        job,
-        &dir,
-        source
-            .file_stem()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .into_owned(),
-    )
+#[tauri::command]
+async fn import_model(app: AppHandle, path: String) -> StudioResult<Asset> {
+    let dir = assets_dir(&app)?;
+    tauri::async_runtime::spawn_blocking(move || import_glb(Path::new(&path), &dir))
+        .await
+        .map_err(message)?
 }
 
 fn commit_asset(job: tempfile::TempDir, dir: &Path, name: String) -> StudioResult<Asset> {
@@ -365,8 +285,8 @@ fn commit_design(
     design: Option<Design>,
 ) -> StudioResult<Asset> {
     let model = fs::read(job.path().join("model.glb")).map_err(message)?;
-    let report =
-        skeuos::inspect_glb(&model).map_err(|e| format!("Skeuos mesh check failed: {e}"))?;
+    let report = skeuos::inspect_embedded_glb(&model)
+        .map_err(|e| format!("Skeuos mesh check failed: {e}"))?;
     let asset = Asset {
         id: Uuid::new_v4(),
         name,
@@ -476,6 +396,39 @@ mod asset_tests {
         let file = dir.path().join(saved.id.to_string()).join("model.glb");
         assert!(fs::read(file).unwrap() == expected);
         assert!(commit_preview(&store, "expression", dir.path()).is_err());
+    }
+
+    #[test]
+    #[ignore = "requires the local Ultra model and front image"]
+    fn hairstyle_copy_keeps_the_reviewed_rig_and_reopens_for_edits() {
+        let root = Path::new("../output/Skeuos-Phase5/examples");
+        let original = fs::read(root.join("ultra.glb")).unwrap();
+        let image = fs::read(root.join("character-front-reference.png")).unwrap();
+        let guides: skeuos::face::Guides =
+            serde_json::from_slice(include_bytes!("../../geometry/examples/ultra-face.json"))
+                .unwrap();
+        let source = guides
+            .expression_rig(&original, &image, Default::default())
+            .unwrap();
+        let mist: skeuos::face::Hair =
+            serde_json::from_slice(include_bytes!("../../geometry/examples/hair.json")).unwrap();
+        let plum: skeuos::face::Hair =
+            serde_json::from_slice(include_bytes!("../../geometry/examples/plum.json")).unwrap();
+        let bytes = mist.apply(&source).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(Mutex::new(Some(Refinement {
+            ticket: "hair".into(),
+            name: String::new(),
+            scene: None,
+            design: None,
+            bytes: Vec::new(),
+        })));
+        stage_copy(&store, "hair".into(), "Ultra (hair)".into(), bytes.clone()).unwrap();
+        let saved = commit_preview(&store, "hair", dir.path()).unwrap();
+        assert!(commit_preview(&store, "hair", dir.path()).is_err());
+        let copy = fs::read(dir.path().join(saved.id.to_string()).join("model.glb")).unwrap();
+        assert!(bytes == copy);
+        assert!(plum.apply(&copy).unwrap() == plum.apply(&source).unwrap());
     }
 
     #[test]
@@ -733,6 +686,34 @@ mod asset_tests {
     }
 
     #[test]
+    fn imports_independent_glb_copies_and_rejects_bad_inputs() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("library");
+        let source = root.path().join("Draft.GLB");
+        let bytes = skeuos::Mesh {
+            positions: vec![[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]],
+            triangles: vec![[0, 1, 2]],
+        }
+        .glb();
+        fs::write(&source, &bytes).unwrap();
+        let asset = import_glb(&source, &dir).unwrap();
+        assert_eq!(asset.name, "Draft");
+        assert_eq!(asset.skeuos.unwrap().triangles, 1);
+        assert_eq!(fs::read(&source).unwrap(), bytes);
+        fs::write(&source, b"invalid").unwrap();
+        assert!(import_glb(&source, &dir).is_err());
+        assert!(import_glb(Path::new("relative.glb"), &dir).is_err());
+        let other = root.path().join("draft.bin");
+        fs::write(&other, &bytes).unwrap();
+        assert!(import_glb(&other, &dir).is_err());
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        assert_eq!(
+            fs::read(dir.join(asset.id.to_string()).join("model.glb")).unwrap(),
+            bytes
+        );
+    }
+
+    #[test]
     fn bad_geometry_leaves_no_asset_and_valid_copy_preserves_bytes() {
         let library = tempfile::tempdir().unwrap();
         let dir = library.path();
@@ -882,7 +863,7 @@ async fn clean_model(app: AppHandle, id: String) -> StudioResult<CleanedModel> {
 fn lock_gpu(busy: &Mutex<()>) -> StudioResult<std::sync::MutexGuard<'_, ()>> {
     busy.try_lock().map_err(|error| match error {
         TryLockError::WouldBlock => "Another GPU job is already running.".to_string(),
-        TryLockError::Poisoned(_) => "Restart Studio to reset the generator.".to_string(),
+        TryLockError::Poisoned(_) => "Restart Studio to reset the image editor.".to_string(),
     })
 }
 
@@ -895,15 +876,17 @@ fn image_editor_available() -> bool {
         return false;
     };
     let editor = engine.join("editor");
-    [
-        "clip.safetensors",
-        "unet.safetensors",
-        "vae.safetensors",
-        "vocab.json",
-        "merges.txt",
-    ]
-    .iter()
-    .all(|file| editor.join(file).is_file())
+    engine.join("libtorch/lib/torch_cuda.dll").is_file()
+        && [
+            "reference-editor.exe",
+            "clip.safetensors",
+            "unet.safetensors",
+            "vae.safetensors",
+            "vocab.json",
+            "merges.txt",
+        ]
+        .iter()
+        .all(|file| editor.join(file).is_file())
 }
 
 #[tauri::command]
@@ -932,8 +915,7 @@ async fn edit_reference(
         name.push("-edited.png");
         let output = job.path().join(name);
         run_worker(
-            generator_command(&engine)?
-                .arg("--edit-image")
+            editor_command(&engine)?
                 .arg(source)
                 .arg(&output)
                 .arg(instruction)
@@ -1397,6 +1379,33 @@ async fn save_face_sculpt(
 }
 
 #[tauri::command]
+async fn preview_hair(
+    app: AppHandle,
+    id: String,
+    style: skeuos::face::Hair,
+    ticket: String,
+    store: State<'_, PreviewStore>,
+) -> StudioResult<Response> {
+    let store = store.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = asset_dir(&app, &id)?;
+        let src: Asset =
+            serde_json::from_slice(&fs::read(dir.join("asset.json")).map_err(message)?)
+                .map_err(message)?;
+        let original = fs::read(dir.join("model.glb")).map_err(message)?;
+        let bytes = style.apply(&original).map_err(message)?;
+        stage_copy(
+            &store,
+            ticket,
+            format!("{} (hair)", src.name.trim_end_matches(" (hair)")),
+            bytes,
+        )
+    })
+    .await
+    .map_err(message)?
+}
+
+#[tauri::command]
 async fn preview_rig(
     app: AppHandle,
     id: String,
@@ -1554,32 +1563,6 @@ async fn save_refinement(
     .map_err(message)?
 }
 
-#[tauri::command]
-async fn generate(
-    app: AppHandle,
-    source: String,
-    progress: Channel<Progress>,
-    refine_texture: Option<bool>,
-    quality: Option<MeshQuality>,
-    seed: Option<u32>,
-    busy: State<'_, Arc<Mutex<()>>>,
-) -> StudioResult<Asset> {
-    let busy = busy.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let _guard = lock_gpu(&busy)?;
-        run_generator(
-            &app,
-            source,
-            progress,
-            refine_texture.unwrap_or(false),
-            quality.unwrap_or_default(),
-            seed.unwrap_or(42),
-        )
-    })
-    .await
-    .map_err(message)?
-}
-
 fn main() {
     tauri::Builder::default()
         .manage(Arc::new(Mutex::new(())))
@@ -1601,6 +1584,7 @@ fn main() {
             refinement_session,
             preview_refinement,
             preview_rig,
+            preview_hair,
             face_views,
             face_reference,
             read_face_guides,
@@ -1613,7 +1597,7 @@ fn main() {
             score_iteration,
             save_refinement,
             clean_model,
-            generate,
+            import_model,
             export_model
         ])
         .run(tauri::generate_context!())

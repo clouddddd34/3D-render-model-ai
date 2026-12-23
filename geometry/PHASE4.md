@@ -28,7 +28,7 @@ The model shape still comes from one image. Extra views cannot recover missing f
 
 The sections below describe the previous single-extra-image build. The camera conventions still apply.
 
-An existing textured Studio model can take one extra image in **Skeuos refinement**. The operation runs on the CPU. It does not invoke the CUDA worker or change the generation defaults.
+An existing textured Studio model can take one extra image in **Skeuos refinement**. The operation runs on the CPU.
 
 ## Choosing images
 
@@ -58,7 +58,7 @@ The fixture was a Phase 3 character with 17,390 triangles and one connected comp
 | Side +X | 1.61 s | 22.8 MiB |
 | Side −X | 1.61 s | 22.8 MiB |
 
-These are single Windows GNU debug CLI runs on a laptop with an RTX 4050 and 6,141 MiB VRAM. They include process startup and file I/O. The maximum reported device memory use across 52 samples was 0 MiB. Sampling can miss peaks. Studio rendering and generation are outside this measurement.
+These are single Windows GNU debug CLI runs on a laptop with an RTX 4050 and 6,141 MiB VRAM. They include process startup and file I/O. The maximum reported device memory use across 52 samples was 0 MiB. Sampling can miss peaks. Studio rendering is outside this measurement.
 
 Tests cover asymmetric view orientation, occlusion, overlap rejection, invalid input, atlas reuse and rebuilding. A Windows Studio test in a separate library exercised the native file picker, angle menu, comparison, cancellation, removal and saving a copy. The original GLB hash stayed unchanged.
 
