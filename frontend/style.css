@@ -391,3 +391,18 @@ strong { font-weight: 600; }
 .modeling .mesh-tools { display: grid; grid-template-columns: 1fr 1fr; align-items: end; gap: 8px; }
 .modeling .mesh-tools label { display: grid; gap: 3px; font-size: 12px; }
 .modeling .mesh-tools input { min-width: 0; width: 100%; }
+
+
+.modeling .region-layout[hidden] { display: none; }
+.modeling .fit-cameras { display: flex; flex-wrap: wrap; gap: 5px; margin: 8px 0; }
+.modeling .fit-cameras button { flex: 1; white-space: nowrap; }
+.modeling label.fit-demo, .modeling .ai-file { display: flex; align-items: center; gap: 6px; }
+.modeling .ai-file span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.modeling .fit-extra { color: #ff977a; }
+.modeling .fit-history { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+.modeling .fit-history td, .modeling .fit-history th { padding: 4px 2px; text-align: right; border-bottom: 1px solid var(--divider); }
+.modeling .fit-history :first-child:is(td, th) { text-align: left; }
+.modeling .region-views .field-hint { margin-top: 8px; }
+
+.modeling label.fit-demo input[type="checkbox"] { width: 15px; height: 15px; flex: 0 0 auto; margin: 0; }
+.modeling .fit-history td:first-child { white-space: nowrap; }

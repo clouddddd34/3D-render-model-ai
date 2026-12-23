@@ -762,7 +762,7 @@ function App() {
     </nav>
     {assistantOpen && <AssistantSetup selected={selected} reference={generationReference?.path}
       choose={pickImage} close={() => setAssistantOpen(false)}/>}
-    {modeling && <Modeling selected={selected} initial={modeling === 'revise' ? selected?.design : undefined}
+    {modeling && <Modeling selected={selected} choose={pickImage} loaded={generationReference?.path} initial={modeling === 'revise' ? selected?.design : undefined}
       close={() => setModeling(null)} saved={asset => {
         setModeling(null);
         setHistory(list => [asset, ...list]);

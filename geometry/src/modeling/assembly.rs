@@ -274,9 +274,13 @@ fn boolean(a: &Instance, b: &Instance, op: OpType) -> Check<Solid> {
 
 // Broad phase in world space, then measure actual shared volume for
 // candidate pairs. Keep the check bounded even on heavily instanced groups.
-fn collisions(items: &[Instance], info: &[PartInfo], bounds: &[(Vec3, Vec3)]) -> Vec<String> {
+fn collisions(
+    items: &[Instance],
+    info: &[PartInfo],
+    bounds: &[(Vec3, Vec3)],
+) -> (super::CollisionCounts, Vec<String>) {
     if items.len() < 2 {
-        return vec![];
+        return (Default::default(), vec![]);
     }
     let mut budget = 100_000usize;
     let mut overlaps = 0;
@@ -315,7 +319,13 @@ fn collisions(items: &[Instance], info: &[PartInfo], bounds: &[(Vec3, Vec3)]) ->
         0,
         format!("Assembly · {overlaps} overlapping pairs · {unresolved} unresolved"),
     );
-    notes
+    (
+        super::CollisionCounts {
+            overlaps,
+            unresolved,
+        },
+        notes,
+    )
 }
 
 pub(super) fn build(recipe: &Recipe, steps: &[Step], output: &str) -> Check<ModelPreview> {
@@ -463,13 +473,15 @@ pub(super) fn build(recipe: &Recipe, steps: &[Step], output: &str) -> Check<Mode
     let inspection = checked(&bytes)?;
     let images = crate::inspect::assembly_views(&bytes, &colors)?;
     let scene = scene::encode(items)?;
+    let (collision_counts, checks) = collisions(items, &info, &bounds);
     Ok(ModelPreview {
+        collision_counts,
         recipe: recipe.clone(),
         checksum: checksum(&bytes),
         inspection,
         images,
         read_only: false,
-        checks: collisions(items, &info, &bounds),
+        checks,
         parts: info,
         scene: Some(scene),
         bytes,

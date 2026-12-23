@@ -3,6 +3,7 @@ use super::*;
 use image::{GrayImage, Luma, RgbaImage, imageops};
 use serde_json::{Value, json};
 
+#[derive(Clone)]
 pub struct SharedReference {
     pub camera: Camera,
     pub png: String,
@@ -11,6 +12,21 @@ pub struct SharedReference {
 }
 
 impl SharedReference {
+    /// Two orthographic masks for the built-in 40 × 20 × 20 mm block exercise.
+    pub fn sample_block() -> Check<Vec<Self>> {
+        [(Camera::Front, 80), (Camera::PositiveX, 40)]
+            .into_iter()
+            .map(|(camera, width)| {
+                let img = RgbaImage::from_fn(120, 100, |x, y| {
+                    let inside =
+                        (60 - width / 2..60 + width / 2).contains(&x) && (30..70).contains(&y);
+                    image::Rgba([72, 81, 95, if inside { 255 } else { 0 }])
+                });
+                Self::prepare(camera, &img, &img)
+            })
+            .collect()
+    }
+
     pub fn load(bytes: &[u8], camera: Camera, sheet: bool) -> Check<Vec<Self>> {
         let mut original = texture::decode(bytes)?;
         let (w, h) = original.dimensions();
@@ -69,6 +85,21 @@ impl SharedReference {
     }
 
     pub fn compare(&self, bytes: &[u8]) -> Check<(Value, Vec<String>)> {
+        self.comparison(bytes)
+            .map(|(data, images, _)| (data, images))
+    }
+
+    pub(crate) fn measure(&self, bytes: &[u8]) -> Check<crate::iteration::Measurement> {
+        let (_, mut images, measurement) = self.comparison(bytes)?;
+        let mut result=measurement.ok_or("Every reference needs a clear outline. Try a transparent cutout or a plain background.")?;
+        result.overlay = images.pop().ok_or("Missing comparison overlay.")?;
+        Ok(result)
+    }
+
+    fn comparison(
+        &self,
+        bytes: &[u8],
+    ) -> Check<(Value, Vec<String>, Option<crate::iteration::Measurement>)> {
         let src = read(bytes)?;
         let frame = Frame::new(&src.points)?;
         let hits = raster(&src, &src.points, &frame, self.camera, None)?;
@@ -93,6 +124,7 @@ impl SharedReference {
         let mut images = vec![self.png.clone(), STANDARD.encode(texture::encode(&render)?)];
         let mut info = json!({"camera":self.camera,"order":["reference","render"],"silhouetteIoU":null,
             "note":"No reliable foreground. Compare visually or use a transparent cutout."});
+        let mut measurement = None;
         if let (Some(target), Some(actual)) = (&self.mask, normalize(&raw)) {
             let mut both = 0;
             let mut missing = 0;
@@ -120,6 +152,12 @@ impl SharedReference {
                 )
             });
             if both + missing + extra > 0 {
+                measurement = Some(crate::iteration::Measurement::new(
+                    self.camera,
+                    both as f64 / (both + missing + extra) as f64,
+                    target,
+                    &actual,
+                ));
                 images.push(STANDARD.encode(texture::encode(&overlay)?));
                 info = json!({"camera":self.camera,"order":["reference","render","silhouetteOverlay"],
                     "silhouetteIoU":both as f64/(both+missing+extra) as f64,
@@ -127,7 +165,7 @@ impl SharedReference {
                     "note":"Centered, independently scaled masks. Teal is missing, coral is extra. Check the matte visually. IoU cannot measure absolute size, depth or likeness."});
             }
         }
-        Ok((info, images))
+        Ok((info, images, measurement))
     }
 }
 
@@ -161,5 +199,6 @@ fn normalize(raw: &GrayImage) -> Option<GrayImage> {
         ((size - a) / 2).into(),
         ((size - b) / 2).into(),
     );
-    Some(result)
+    // Very sparse outlines may disappear when reduced to the scoring grid.
+    result.pixels().any(|p| p[0] > 100).then_some(result)
 }

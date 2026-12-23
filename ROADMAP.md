@@ -15,6 +15,7 @@ Our goal is a local 3D studio where creators can generate, inspect, correct, and
 | Phase 5 · Generation quality | Choose a seed and mesh resolution. Sample fine details near the surface, resolve ambiguous grid squares and inspect the result in Studio. | [Generation tests](geometry/PHASE5.md) |
 | Skeuos Phase 6 · Region editor preview | Four clay views, connected selection, local brushes, outline fitting and checked copies. The same CPU operations are available as MCP previews. | [Phase 6 evidence](geometry/PHASE6.md) |
 | Skeuos Phase 7 · AI-operated modeling | Scripted solids and assemblies, reference comparison, subdivision, face and region modeling, fit checks and reversible edits in Studio | [Modeling guide and acceptance checks](geometry/PHASE7.md) |
+| Skeuos Phase 8 · Iterative creation | Assistant plans and bounded revisions, local profile fitting, per-view evaluation, rollback and explicit approval | [Manual and assisted comparisons](geometry/PHASE8.md#reproduce-the-comparison) |
 
 ## Phase 6 progress
 
@@ -41,11 +42,16 @@ The Ultra character generated at 257³ with seed 42 remains the unchanged local 
 
 [7.1 · Modeling recipes](geometry/PHASE7.md) introduces standalone box, cylinder and curved lock presets, profile extrusion, path subdivision and replay of single brush edits. Studio and MCP share the Rust implementation. Saved Studio models retain the recipe for revision.
 
+## Phase 8 delivered
+
+[Iterative creation](geometry/PHASE8.md) lets a compatible assistant plan, render, evaluate and revise within a host-limited budget. Studio also runs local fitting on supported profiles. The same-reference exercise improved the curved lock from 91.92% front and 90.49% side overlap after a manual edit to 95.61% and 95.77% after two fitting steps. The engine rejected a subsequent side regression and retained the earlier recipe. Saving requires a separate user action.
+
+Phase 9 will address character anatomy and rigging. Outline scores alone cannot judge facial features, fingers, joint placement or motion.
+
 ## Longer-term direction
 
 | Phase | Goal | Acceptance test |
 | --- | --- | --- |
-| 8 · Iterative creation | Let a compatible assistant plan, render, evaluate and revise a model within a step budget. | Compare assisted and manual edits on the same references. Stop when checks regress and require approval for saving. |
 | 9 · Characters and rigging | Explore anatomy reconstruction, joint placement and skinning. | Check face and hand geometry, deformation across poses, and GLB round trips. |
 | 10 · Integrated studio | Combine procedural, local generation and optional assistant workflows. | Finish and reopen a textured project with revision history, including a path independent of Hunyuan. |
 

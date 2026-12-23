@@ -14,6 +14,7 @@ Build **Skeuos**, our Rust geometry engine, as the shared quality layer for Stud
 
 ## Current status
 
+- **Phase 8** adds [bounded iteration and local fitting](geometry/PHASE8.md). The guided lock exercise retained step 3 after step 4 reduced side overlap. A separate one-step test on the Ultra copy placed a lock against three shared views. Side overlap increased from 84.80% to 86.76% with front and rear unchanged. The library original remained byte-identical. These tests exercised the local MCP server with scripted requests.
 - **Phase 7.4 and 7.5** add [source-bound editing](geometry/PHASE7.md#edit-a-library-mesh), mesh subdivision, face extrusion and beveling, connected patch replacement and scripted solid attachment or cutting. The Studio and MCP tests verify deterministic replay. The local Ultra fixture retained its original embedded image across these operations. Geometry integration runs on CPU.
 - **Phase 7.3** adds a Studio MCP setup panel, explicit reference sharing, silhouette comparison and revisable assembly drafts. See the [visual test](geometry/PHASE7.md#phase-73--visual-guidance-for-assistants).
 

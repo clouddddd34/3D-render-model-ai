@@ -103,6 +103,12 @@ pub enum MeshEdit {
     },
 }
 
+#[derive(Clone, Copy, Default, Serialize)]
+pub struct CollisionCounts {
+    pub overlaps: usize,
+    pub unresolved: usize,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelPreview {
@@ -110,6 +116,7 @@ pub struct ModelPreview {
     pub read_only: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub checks: Vec<String>,
+    pub collision_counts: CollisionCounts,
     pub inspection: MeshReport,
     pub checksum: String,
     pub images: Vec<String>,
@@ -221,6 +228,7 @@ impl Recipe {
             recipe: self.clone(),
             read_only: false,
             checks: vec![],
+            collision_counts: CollisionCounts::default(),
             parts: vec![],
             scene: None,
             inspection,

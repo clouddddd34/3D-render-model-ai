@@ -1,5 +1,7 @@
 mod inspect;
+mod iteration;
 mod modeling;
+pub use iteration::{Iteration, IterationPlan, IterationReport};
 pub use modeling::{MeshEdit, ModelPreview, Pick, Recipe, checksum};
 mod matte;
 pub use inspect::{

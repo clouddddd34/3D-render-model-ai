@@ -416,7 +416,7 @@ mod asset_tests {
             },
             source_id: Some(id),
         };
-        let stage = |request| stage_design(dir, &store, "edit".into(), request);
+        let stage = |request| stage_design(dir, &store, "edit".into(), request, None);
         let valid = || design(vec![skeuos::MeshEdit::Subdivide { levels: 1 }]);
         let expected = valid().recipe.preview(Some(&bytes)).unwrap();
         stage(valid()).unwrap();
@@ -442,6 +442,58 @@ mod asset_tests {
     }
 
     #[test]
+    fn evaluation_requires_verified_replay_and_separate_approval() {
+        let folder = tempfile::tempdir().unwrap();
+        let dir = folder.path();
+        let ticket = "run".to_string();
+        let store = Arc::new(Mutex::new(Some(Refinement {
+            ticket: ticket.clone(),
+            design: None,
+            scene: None,
+            name: String::new(),
+            bytes: vec![],
+        })));
+        let base=Design{source_id:None,recipe:serde_json::from_value(serde_json::json!({
+            "kind":"extrude.v1","profile":"rectangle","segments":4,"subdivisions":0,"sections":[
+            {"x":0,"y":0,"z":0,"width":20,"depth":10},{"x":0,"y":20,"z":0,"width":20,"depth":10}]
+        })).unwrap()};
+        let preview = stage_design(dir, &store, ticket.clone(), base, None).unwrap();
+        let refs = skeuos::SharedReference::sample_block().unwrap();
+        let output =
+            evaluate_iteration(dir, &store, &ticket, &preview.checksum, &refs, 4, 0.99).unwrap();
+        assert_eq!(output["iteration"]["bestStep"], 2);
+        assert_eq!(fs::read_dir(dir).unwrap().count(), 0);
+        assert_eq!(
+            skeuos::checksum(&store.lock().unwrap().as_ref().unwrap().bytes),
+            preview.checksum
+        );
+        let winner = Design {
+            source_id: None,
+            recipe: serde_json::from_value(output["recipe"].clone()).unwrap(),
+        };
+        assert!(
+            stage_design(
+                dir,
+                &store,
+                ticket.clone(),
+                winner.clone(),
+                Some(preview.checksum)
+            )
+            .is_err()
+        );
+        assert!(commit_preview(&store, &ticket, dir).is_err());
+        let expected = output["checksum"].as_str().unwrap().to_string();
+        stage_design(dir, &store, ticket.clone(), winner, Some(expected.clone())).unwrap();
+        assert_eq!(fs::read_dir(dir).unwrap().count(), 0);
+        let copy = commit_preview(&store, &ticket, dir).unwrap();
+        assert_eq!(
+            skeuos::checksum(&fs::read(dir.join(copy.id.to_string()).join("model.glb")).unwrap()),
+            expected
+        );
+        assert!(commit_preview(&store, &ticket, dir).is_err());
+    }
+
+    #[test]
     fn assembly_keeps_a_separate_named_export() {
         let folder = tempfile::tempdir().unwrap();
         let dir = folder.path();
@@ -462,6 +514,7 @@ mod asset_tests {
                 recipe,
                 source_id: None,
             },
+            None,
         )
         .unwrap();
         assert_eq!(preview.parts.len(), 5);
@@ -494,7 +547,7 @@ mod asset_tests {
             recipe,
             source_id: None,
         };
-        let preview = stage_design(dir, &store, "part".into(), design).unwrap();
+        let preview = stage_design(dir, &store, "part".into(), design, None).unwrap();
         assert_eq!(fs::read_dir(dir).unwrap().count(), 0);
         let asset = commit_preview(&store, "part", dir).unwrap();
         let path = dir.join(asset.id.to_string());
@@ -797,6 +850,7 @@ fn stage_design(
     store: &PreviewStore,
     ticket: String,
     mut design: Design,
+    expected: Option<String>,
 ) -> StudioResult<skeuos::ModelPreview> {
     // Invalidate the previous candidate even if a new recipe fails validation.
     {
@@ -831,6 +885,9 @@ fn stage_design(
         }
     }
     let mut preview = design.recipe.preview(source.as_deref()).map_err(message)?;
+    if expected.is_some_and(|checksum| checksum != preview.checksum) {
+        return Err("This recipe did not reproduce the proposed model. Check the source and Skeuos version.".into());
+    }
     let mut state = store.lock().map_err(message)?;
     let session = state
         .as_mut()
@@ -853,13 +910,120 @@ fn stage_design(
 #[tauri::command]
 async fn preview_design(
     app: AppHandle,
+    expected: Option<String>,
     ticket: String,
     design: Design,
     store: State<'_, PreviewStore>,
 ) -> StudioResult<skeuos::ModelPreview> {
     let store = store.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        stage_design(&assets_dir(&app)?, &store, ticket, design)
+        stage_design(&assets_dir(&app)?, &store, ticket, design, expected)
+    })
+    .await
+    .map_err(message)?
+}
+
+// Evaluation has no commit path. To stage the winner, the user must replay
+// its recipe through preview_design with its expected checksum.
+fn evaluate_iteration(
+    dir: &Path,
+    store: &PreviewStore,
+    ticket: &str,
+    checksum: &str,
+    refs: &[skeuos::SharedReference],
+    budget: usize,
+    target: f64,
+) -> StudioResult<serde_json::Value> {
+    let current = || -> StudioResult<Design> {
+        store
+            .lock()
+            .map_err(message)?
+            .as_ref()
+            .filter(|s| s.ticket == ticket)
+            .and_then(|s| s.design.clone())
+            .ok_or("Reopen the model preview.".into())
+    };
+    let design = current()?;
+    let bytes = design
+        .source_id
+        .map(|id| fs::read(dir.join(id.to_string()).join("model.glb")))
+        .transpose()
+        .map_err(message)?;
+    let plan = skeuos::IterationPlan {
+        goal: "Match the supplied outlines at fixed height".into(),
+        plan: vec![
+            "Check all views and mesh quality".into(),
+            "Fit dimensions and profile sections".into(),
+        ],
+        budget: budget.max(1),
+        target,
+    };
+    let mut run =
+        skeuos::Iteration::start(plan, refs, design.recipe, bytes.as_deref()).map_err(message)?;
+    if run.best().checksum != checksum {
+        return Err("The preview changed. Rebuild it before comparing.".into());
+    }
+    let baseline = run.overlays();
+    while budget > 0 && run.report.stopped.is_none() {
+        current()?;
+        run.advance(run.report.history.len(), None)
+            .map_err(message)?;
+    }
+    current()?;
+    Ok(
+        serde_json::json!({"iteration":run.report,"recipe":run.best().recipe,"checksum":run.best().checksum,
+        "baseline":baseline,"overlays":run.overlays(),"measuredOnly":budget==0}),
+    )
+}
+
+#[tauri::command]
+async fn score_iteration(
+    app: AppHandle,
+    ticket: String,
+    checksum: String,
+    references: Vec<OutlineReference>,
+    sample: bool,
+    sheet: Option<String>,
+    budget: usize,
+    target: f64,
+    store: State<'_, PreviewStore>,
+) -> StudioResult<serde_json::Value> {
+    let store = store.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if references.len() > 4 || (sheet.is_some() && !references.is_empty()) {
+            return Err("Use a sheet or individual views.".into());
+        }
+        if sample && (!references.is_empty() || sheet.is_some()) {
+            return Err("Use the sample alone.".into());
+        }
+        let mut refs = if sample {
+            skeuos::SharedReference::sample_block().map_err(message)?
+        } else {
+            vec![]
+        };
+        let mut load = |path: String, camera, sheet| -> StudioResult<()> {
+            let data = read_image_bytes(input_path(&path)?)?;
+            if data.len() > 16 * 1024 * 1024 {
+                return Err("Choose images up to 16 MiB each.".into());
+            }
+            refs.extend(skeuos::SharedReference::load(&data, camera, sheet).map_err(message)?);
+            Ok(())
+        };
+        if let Some(path) = sheet {
+            load(path, skeuos::Camera::Front, true)?;
+        }
+        for r in references {
+            load(r.path, r.camera, false)?;
+        }
+        evaluate_iteration(
+            &assets_dir(&app)?,
+            &store,
+            &ticket,
+            &checksum,
+            &refs,
+            budget,
+            target,
+        )
     })
     .await
     .map_err(message)?
@@ -1076,6 +1240,7 @@ fn main() {
             preview_refinement,
             review_region,
             preview_design,
+            score_iteration,
             save_refinement,
             clean_model,
             generate,

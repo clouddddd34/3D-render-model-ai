@@ -6,9 +6,13 @@ Research snapshot • 23 December 2026 • Windows desktop • Independent Rust 
 
 **Implemented in source.** The Skeuos CLI builds hollow rotational parts and inspects both local GLB layouts. Studio calls the same inspector before committing a new asset. Invalid position or index data aborts the save. Zero-area faces are reported without modifying geometry. Older assets remain readable without reports. Exporting a saved file still copies its original bytes.
 
+## Phase 8 implementation and acceptance
+
+The [iteration evaluator](PHASE8.md) keeps the last accepted geometry, scores every camera against the same masks and stops on regression, invalid geometry, a plateau, the target or the host limit. A scripted stdio benchmark compares manual edits, automatic fitting and a combination on the same pair of synthetic references. Studio checks the expected checksum before staging a proposal. A separate approval is required to create an asset.
+
 ## Phase 7 implementation and acceptance
 
-Studio, the CLI and the MCP adapter call the same Rust recipe evaluator. [Phase 7](PHASE7.md) covers dimensioned modeling, grouped assemblies, reference-guided revisions and integration with a selected source. A recipe can contain up to eight mesh edits. The acceptance tests check deterministic renders and saved GLB bytes, preservation of the source, and rejection of invalid or read-only saves. Phase 8 will address assistant-led iteration with limits on revisions.
+Studio, the CLI and the MCP adapter call the same Rust recipe evaluator. [Phase 7](PHASE7.md) covers dimensioned modeling, grouped assemblies, reference-guided revisions and integration with a selected source. A recipe can contain up to eight mesh edits. The acceptance tests check deterministic renders and saved GLB bytes, preservation of the source, and rejection of invalid or read-only saves.
 
 ## Phase 6 implementation and next tests
 

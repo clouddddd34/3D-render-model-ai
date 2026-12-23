@@ -142,4 +142,4 @@ On the local Ultra benchmark, a rear pick at (192, 65) with 12% radius and hair 
 
 ## Next phase
 
-Phase 8 will evaluate assistant-led modeling over multiple revisions with a step budget and explicit stopping rules. The creator retains approval over every library save.
+[Phase 8](PHASE8.md) evaluates assistant-led modeling over multiple revisions with a step budget and explicit stopping rules. The creator retains approval over every library save.

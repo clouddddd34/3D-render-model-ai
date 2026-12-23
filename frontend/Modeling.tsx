@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { IterationPanel } from './IterationPanel';
 import { Box, Plus, X } from 'lucide-react';
 import type { Asset } from './main';
 import mount from '../geometry/examples/bracket.json';
@@ -68,10 +69,12 @@ function Sections({ part, change }: { part: Extrusion; change: (part: Extrusion)
   </>;
 }
 
-export function Modeling({ initial, selected, close, saved }: {
+export function Modeling({ initial, selected, close, saved, choose, loaded }: {
+  choose: () => Promise<string | null>; loaded?: string;
   initial?: Design; selected: Asset | null; close: () => void; saved: (asset: Asset) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [fitting, setFitting] = useState(false);
   const [tool, setTool] = useState('extrudeFace');
   const [amount, setAmount] = useState(2);
   const [ticket] = useState(() => crypto.randomUUID());
@@ -95,12 +98,12 @@ export function Modeling({ initial, selected, close, saved }: {
   const sourceId = initial?.sourceId ?? selected?.id ?? null;
   function invalidate() { setDirty(true); setBefore(false); setError(''); }
   function change(next: Recipe) { invalidate(); setRecipe(next); setRaw(format(next)); }
-  async function render(next: Recipe) {
+  async function render(next: Recipe, expected?: string) {
     invalidate();
     setPending('Building and checking geometry…');
     try {
       const design = { recipe: next, sourceId: next.kind === 'region.v1' || next.kind === 'mesh.v1' ? sourceId : null };
-      const result = await invoke<Preview>('preview_design', { design, ticket });
+      const result = await invoke<Preview>('preview_design', { design, ticket, expected: expected ?? null });
       if (result.recipe.kind === 'region.v1') {
         setAngle(['front','positiveX','rear','negativeX'].indexOf(result.recipe.brush.camera));
         setZoom(4);
@@ -149,7 +152,7 @@ export function Modeling({ initial, selected, close, saved }: {
       const input = JSON.parse(raw);
       const next = input?.recipe ?? input;
       if (!['assembly.v1', 'extrude.v1', 'region.v1', 'mesh.v1'].includes(next?.kind)) throw Error('Paste an assembly, extrusion, mesh or region recipe.');
-      void render(next);
+      void render(next, input?.recipe ? input.checksum : undefined);
     } catch (e) { setError(String(e)); }
   }
   useEffect(() => {
@@ -172,7 +175,9 @@ export function Modeling({ initial, selected, close, saved }: {
   return <dialog ref={dialog} className="cleanup-preview region-editor modeling" aria-labelledby="modeling-heading"
     onCancel={e => { e.preventDefault(); if (pending !== 'Saving…') close(); }}>
     <header className="repair-controls">
-      <h2 id="modeling-heading"><Box size={16}/> Skeuos modeling · 7.5</h2>
+      <h2 id="modeling-heading"><Box size={16}/> Skeuos modeling · 8</h2>
+      <button disabled={busy || dirty || !preview} aria-pressed={fitting} onClick={() => setFitting(!fitting)}>{fitting ? 'Back to modeling' : 'Fit to references'}</button>
+      {!fitting && <>
       {preview?.before && <>
         <button aria-pressed={before} onClick={() => setBefore(true)}>Before</button>
         <button aria-pressed={!before} onClick={() => setBefore(false)}>After</button>
@@ -180,8 +185,15 @@ export function Modeling({ initial, selected, close, saved }: {
       <button disabled={busy || recipe.kind !== 'extrude.v1' || (jsonMode && dirty)}
         aria-pressed={!jsonMode} onClick={() => setJsonMode(false)}>Dimensions</button>
       <button disabled={busy} aria-pressed={jsonMode} onClick={() => setJsonMode(true)}>Recipe JSON</button>
+      </>}
     </header>
-    <div className="region-layout">
+    {preview && <div className="region-layout" hidden={!fitting}>
+      <IterationPanel ticket={ticket} checksum={preview.checksum} images={preview.images} loaded={loaded}
+        choose={choose} busy={busy} pending={setPending} close={() => setFitting(false)}
+        canFit={recipe.kind === 'extrude.v1' || (recipe.kind === 'assembly.v1' && recipe.steps.some(s => s.id === recipe.output && ['box','cylinder','extrude'].includes(s.op)))}
+        preview={(winner, checksum) => { setFitting(false); void render(winner, checksum); }}/>
+    </div>}
+    <div className="region-layout" hidden={fitting}>
       <div className="region-views">
         <div className="region-canvas">
           {frames && <img src={png(detail ?? frames[angle])} draggable={false} onClick={pickFace} style={{ cursor: canPick ? 'crosshair' : undefined, transform: detail && zoom === 4 ? 'scale(2)' : undefined }} alt={cameras[angle] + ' clay preview'}/>}
@@ -243,11 +255,11 @@ export function Modeling({ initial, selected, close, saved }: {
       </div>
     </div>
     {error && <p role="alert">{error}</p>}
-    <footer>
+    {!fitting && <footer>
       <p className="field-hint">{dirty ? 'Build a preview to check changes.' : preview?.readOnly ? 'Inspection only. Make an edit to save a copy.' : recipe.kind === 'assembly.v1' ? 'Check overlap warnings and clearances before use.' : recipe.kind === 'extrude.v1' ? 'Creates a separate part in your library.' : 'Saves a separate revision of the original.'}</p>
       <button disabled={pending === 'Saving…'} onClick={close}>Cancel</button>
       <button className={dirty ? 'primary' : ''} disabled={busy} onClick={build}>Build preview</button>
       <button className="primary" disabled={busy || dirty || !preview || preview.readOnly || before} onClick={save}>Save as new model</button>
-    </footer>
+    </footer>}
   </dialog>;
 }

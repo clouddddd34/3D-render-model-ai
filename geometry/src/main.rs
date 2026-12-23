@@ -8,8 +8,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .get(2)
             .is_some_and(|s| !s.to_string_lossy().starts_with("--"));
         let flags = &args[if has_mesh { 3 } else { 2 }..];
-        if flags.len() > 16 || flags.len() % 2 != 0 {
-            return Err("Usage: skeuos mcp [selected.glb] [--share-front image | --share-sheet turnaround] [--front local-fit.png] ...".into());
+        if flags.len() > 18 || flags.len() % 2 != 0 {
+            return Err("Usage: skeuos mcp [selected.glb] [--max-steps 1..8] [--share-front image | --share-sheet turnaround] [--front local-fit.png] ...".into());
         }
         return mcp::serve(has_mesh.then(|| args[2].as_os_str()), flags);
     }

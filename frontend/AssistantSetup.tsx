@@ -13,6 +13,7 @@ export function AssistantSetup({ selected, reference, choose, close }: {
   const dialog = useRef<HTMLDialogElement>(null);
   const text = useRef<HTMLTextAreaElement>(null);
   const [paths, setPaths] = useState<Paths>();
+  const [limit, setLimit] = useState(4);
   const [include, setInclude] = useState(false);
   const [slot, setSlot] = useState<Slot>('front');
   const [files, setFiles] = useState<Partial<Record<Slot, string>>>({});
@@ -27,6 +28,7 @@ export function AssistantSetup({ selected, reference, choose, close }: {
   }, [selected?.id]);
   const entries = Object.entries(files) as [Slot, string][];
   const args = ['mcp', ...(include && paths?.model ? [paths.model] : []),
+    ...(entries.length ? ['--max-steps', String(limit)] : []),
     ...entries.flatMap(([key,path]) => ['--share-' + key, path])];
   const config = paths ? JSON.stringify({ command: paths.command, args }, null, 2) : '';
   const conflict = slot === 'sheet' ? entries.some(([key]) => key !== 'sheet') : !!files.sheet;
@@ -47,7 +49,7 @@ export function AssistantSetup({ selected, reference, choose, close }: {
   return <dialog className="cleanup-preview ai-setup" ref={dialog} aria-labelledby="ai-title"
     onCancel={e => { e.preventDefault(); close(); }}>
     <header className="repair-controls">
-      <h2 id="ai-title">Skeuos AI tools · 7.5</h2>
+      <h2 id="ai-title">Skeuos AI tools · 8</h2>
       <button aria-label="Close" onClick={close}><X size={14}/></button>
     </header>
     <p>Choose what a vision assistant can see through MCP. You can start from the images alone.</p>
@@ -69,11 +71,14 @@ export function AssistantSetup({ selected, reference, choose, close }: {
     </div>)}
     {selected && <label><input type="checkbox" checked={include} onChange={e => { setInclude(e.target.checked); setCopied(false); }}/>
       Include model views and measurements · {selected.name}</label>}
+    {entries.length > 0 && <label>Iteration step limit <select value={limit} onChange={e => { setLimit(+e.target.value); setCopied(false); }}>
+      {[1,2,3,4,5,6,7,8].map(n => <option key={n}>{n}</option>)}
+    </select></label>}
     <h2>Local MCP server settings</h2>
     <p className="field-hint">Use the command and arguments in your assistant’s stdio server settings. Restart that server after changing files. Studio does not connect or upload anything here.</p>
     <textarea ref={text} readOnly aria-label="MCP command and arguments" value={config} onFocus={e => e.target.select()}/>
     <p className="ai-warning">Keep local file paths private. A connected cloud assistant may send shared images, renders and measurements to its provider.</p>
-    {entries.length > 0 && <p>Try “Use view_references, build a draft with design_assembly, compare it with compare_reference, then revise_assembly and return the recipe.”</p>}
+    {entries.length > 0 && <p>Try “Use view_references, {include ? 'start from GLB revision 0' : 'make a draft using design_assembly'}, then call start_iteration with a plan and a budget of {limit}. Inspect overlays after each iteration_step. Stop when nextStep is null. Return the retained recipe and checksum for Studio.”</p>}
     {(error || busy) && <p role="status">{busy ? 'Checking image locally…' : error}</p>}
     <footer>
       <button onClick={close}>Done</button>

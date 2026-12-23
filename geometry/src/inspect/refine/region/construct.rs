@@ -376,6 +376,7 @@ pub(crate) fn construct(recipe: &Recipe, input: &[u8], edits: &[MeshEdit]) -> Ch
         bytes.clear();
     }
     Ok(ModelPreview {
+        collision_counts: Default::default(),
         recipe: recipe.clone(),
         inspection,
         checksum,

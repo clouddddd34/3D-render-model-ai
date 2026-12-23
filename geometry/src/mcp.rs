@@ -76,6 +76,20 @@ fn tools(standalone: bool, shared: bool) -> Value {
             .retain(|tool| standalone_tool(tool["name"].as_str().unwrap()));
     }
     if shared {
+        list["tools"].as_array_mut().unwrap().extend([
+            json!({"name":"start_iteration","annotations":flags,"description":"Begin one bounded run per process using all shared views. Give a measurable goal, a plan and a step budget. Use the current design revision or 0 for the supplied GLB. Returns baseline scores, renders and overlays. Only iteration_step can revise this run.",
+            "inputSchema":{"type":"object","additionalProperties":false,"required":["revision","goal","plan","budget","target"],"properties":{
+                "revision":{"type":"integer","minimum":0},"goal":{"type":"string","maxLength":400},
+                "plan":{"type":"array","minItems":1,"maxItems":8,"items":{"type":"string","maxLength":400}},
+                "budget":{"type":"integer","minimum":1,"maximum":8},"target":{"type":"number","minimum":0.01,"maximum":1,"description":"Minimum silhouette IoU for each camera"}
+            }}}),
+            json!({"name":"iteration_step","annotations":flags,"description":"Use nextStep from the latest report. Supply a complete replacement recipe based on the retained recipe, or omit it to fit a box, cylinder or extrusion automatically. Source edits must reuse the original fingerprint. Stops on regression, plateau, target or budget. Only the best verified recipe is returned.",
+            "inputSchema":{"type":"object","additionalProperties":false,"required":["step"],"properties":{
+                "step":{"type":"integer","minimum":1,"maximum":8},"recipe":{"type":"object","description":"Optional full assembly.v1, extrude.v1, mesh.v1 or region.v1 recipe."}
+            }}}),
+            json!({"name":"iteration_status","annotations":flags,"description":"Return the retained recipe, checksum, history, overlays and next step without consuming budget. Set finish to true to stop early. Return the recipe and checksum to Studio for human approval. Never saves.",
+            "inputSchema":{"type":"object","additionalProperties":false,"properties":{"finish":{"type":"boolean"}}}})
+        ]);
         let camera = &brush["properties"]["camera"];
         list["tools"].as_array_mut().unwrap().extend([
         json!({"name":"view_references","description":"See the host-shared art before modeling. Omit camera for all available views. A cloud client may send these images to its provider. No paths accepted.",
@@ -313,11 +327,22 @@ impl Session {
             _ if !matches!(self.phase, Phase::Ready) => {
                 return Some(error(id, -32002, "Initialize the session first"));
             }
-            "tools/list" => tools(mesh.is_empty(), !self.workspace.references.is_empty()),
+            "tools/list" => {
+                let mut list = tools(mesh.is_empty(), !self.workspace.references.is_empty());
+                if let Some(limit) = self.workspace.limit {
+                    for tool in list["tools"].as_array_mut().unwrap() {
+                        if tool["name"] == "start_iteration" {
+                            tool["inputSchema"]["properties"]["budget"]["maximum"] = json!(limit);
+                        }
+                    }
+                }
+                list
+            }
             "tools/call" => {
                 let name = params["name"].as_str().unwrap_or_default();
                 let exposed = match name {
-                    "view_references" | "compare_reference" => {
+                    "view_references" | "compare_reference" | "start_iteration"
+                    | "iteration_step" | "iteration_status" => {
                         !self.workspace.references.is_empty()
                     }
                     "inspect_mesh" | "preview_repair" | "review_views" | "preview_region"
@@ -341,6 +366,9 @@ impl Session {
                         | "revise_assembly"
                         | "view_references"
                         | "compare_reference"
+                        | "start_iteration"
+                        | "iteration_step"
+                        | "iteration_status"
                 ) {
                     let result =
                         if matches!(name, "review_views" | "preview_region" | "preview_mesh") {
@@ -382,9 +410,22 @@ pub fn serve(
     }
     let mut session = Session::default();
     let mut images = vec![];
-    for pair in flags.chunks_exact(2) {
+    for pair in flags.as_chunks::<2>().0 {
         use skeuos::Camera;
         let flag = pair[0].to_str().ok_or("Invalid flag.")?;
+        if flag == "--max-steps" {
+            if session.workspace.limit.is_some() {
+                return Err("Supply one iteration limit.".into());
+            }
+            session.workspace.limit = Some(
+                pair[1]
+                    .to_str()
+                    .and_then(|s| s.parse::<usize>().ok())
+                    .filter(|n| (1..=8).contains(n))
+                    .ok_or("Use --max-steps 1 to 8.")?,
+            );
+            continue;
+        }
         let shared = flag.starts_with("--share-");
         let camera = match pair[0].to_str() {
             Some("--share-front" | "--share-sheet") => Camera::Front,

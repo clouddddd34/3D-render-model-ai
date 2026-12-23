@@ -19,6 +19,12 @@
 
 Creator3D Studio turns a reference image into a textured 3D model on a Windows PC. **Skeuos** is the Rust engine behind scripted modeling, mesh inspection, repair and texture refinement. Its modeling tools run on the CPU with or without an image generator. After setup, the generation workflow runs locally without Python or a paid inference API.
 
+**Phase 8 · Compare and revise against reference images**
+
+Open **Model with Skeuos → Box → Fit to references**. Select **Use sample block outlines** and **Run local fit**. Compare every view before previewing the best step. A compatible assistant can also plan and revise through MCP. Skeuos stops on a worse view or a failed check, and you choose whether to save.
+
+[Try the guided exercise and reproduce the curved-lock comparison](geometry/PHASE8.md)
+
 **Phase 7 · Build and edit with an AI assistant**
 
 Choose a library model and open **Model with Skeuos → Edit source mesh**. Pick a face to extrude or bevel, rebuild a connected patch, or check how much a new part overlaps before attaching it. Compare four views, undo a step or save a separate model. An MCP assistant can propose the same [mesh operations](geometry/PHASE7.md#edit-a-library-mesh) as a replayable recipe.
